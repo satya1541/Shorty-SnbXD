@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="shorty-web/assets/icon.png" width="180" height="180" alt="Shorty Icon" style="border-radius: 32px; box-shadow: 0 12px 32px rgba(135,28,251,0.4);" />
+<img src="assets/readme/icon.png" width="180" height="180" alt="Shorty Icon" style="border-radius: 32px; box-shadow: 0 12px 32px rgba(135,28,251,0.4);" />
 
   <h1>Shorty</h1>
 
@@ -40,7 +40,7 @@ No subscriptions. No ads. No forced login. Your YouTube Music session stays stri
 ---
 
 <div align="center">
-  <img src="shorty-web/assets/hero.png" alt="Shorty Mascot" width="320" />
+  <img src="assets/readme/hero.png" alt="Shorty Mascot" width="320" />
 </div>
 
 ---
@@ -55,29 +55,29 @@ No subscriptions. No ads. No forced login. Your YouTube Music session stays stri
   <table>
     <tr>
       <td width="33%" align="center">
-        <img src="shorty-web/assets/screenshots/screen-1.jpg" alt="Home Song Mixes" width="100%" /><br />
+        <img src="assets/readme/screenshots/screen-1.jpg" alt="Home Song Mixes" width="100%" /><br />
         <sub><b>Home · Song Mixes</b></sub>
       </td>
       <td width="33%" align="center">
-        <img src="shorty-web/assets/screenshots/screen-2.jpg" alt="Home Discover Mode" width="100%" /><br />
+        <img src="assets/readme/screenshots/screen-2.jpg" alt="Home Discover Mode" width="100%" /><br />
         <sub><b>Home · Discover Mode</b></sub>
       </td>
       <td width="33%" align="center">
-        <img src="shorty-web/assets/screenshots/screen-3.jpg" alt="Now Playing" width="100%" /><br />
+        <img src="assets/readme/screenshots/screen-3.jpg" alt="Now Playing" width="100%" /><br />
         <sub><b>Now Playing · AAC 320 kbps</b></sub>
       </td>
     </tr>
     <tr>
       <td width="33%" align="center">
-        <img src="shorty-web/assets/screenshots/screen-4.jpg" alt="Word-by-Word Lyrics" width="100%" /><br />
+        <img src="assets/readme/screenshots/screen-4.jpg" alt="Word-by-Word Lyrics" width="100%" /><br />
         <sub><b>Word-by-Word Synced Lyrics</b></sub>
       </td>
       <td width="33%" align="center">
-        <img src="shorty-web/assets/screenshots/screen-5.jpg" alt="Up Next Queue" width="100%" /><br />
+        <img src="assets/readme/screenshots/screen-5.jpg" alt="Up Next Queue" width="100%" /><br />
         <sub><b>Live Up Next Queue</b></sub>
       </td>
       <td width="33%" align="center">
-        <img src="shorty-web/assets/screenshots/screen-6.jpg" alt="Lock Screen Media3" width="100%" /><br />
+        <img src="assets/readme/screenshots/screen-6.jpg" alt="Lock Screen Media3" width="100%" /><br />
         <sub><b>Lock Screen &amp; Media3 Controls</b></sub>
       </td>
     </tr>
