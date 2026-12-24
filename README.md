@@ -14,7 +14,7 @@
     <a href="#-key-features">Features</a> •
     <a href="#-architecture--tech-stack">Architecture</a> •
     <a href="#-download--installation">Download</a> •
-    <a href="#-web-showcase">Web Showcase</a> •
+    <a href="#-credits">Credits</a> •
     <a href="#-diagnostics--ota-updates">Updates &amp; Debug</a>
   </p>
 
@@ -109,6 +109,23 @@ No subscriptions. No ads. No forced login. Your YouTube Music session stays stri
 - **Smooth Unified Player Sheet:** Reanimated 4.7.1 gesture transitions from mini-player to full-screen player with adaptive cover-matched backdrops.
 - **Connectivity & Status UX:** Animated offline/back-online banner and global Monochrome session expiry pill.
 
+### 🚀 More Built-in Features
+- **Song Recognition:** Built-in microphone audio recognition (`src/app/recognize.tsx` + `shazam.ts`) to identify tracks playing around you.
+- **In-App Music Video Player:** Seamless playback for music videos powered by `expo-video` (`src/app/video.tsx`).
+- **AudioLab DSP & Equalizer:** Dedicated audio tuning controls and lossless provider management (`src/app/settings/audiolab.tsx`).
+- **SponsorBlock Integration:** Automatically skips sponsored segments, intros, and non-music sections (`sponsorBlock.ts`).
+- **Lyrics Romanization:** Transliterates non-Latin lyrics for easier sing-along (`lyrics/romanizer.ts`).
+- **Shareable Lyric Story Cards:** Generate and share styled quote cards directly from synced lyrics (`LyricStoryCardModal.tsx`).
+- **Listening Recap:** In-app listening stats and recap view (`src/app/recap.tsx`).
+- **Scrobbling Integrations:** Automatic track scrobbling support (`scrobble.ts`, `settings/integrations.tsx`).
+- **YouTube Music Account Sync:** Optional on-device WebView sign-in (`login.tsx` + `ytmSync.ts`) to sync your playlists and library.
+- **Local Library Scanner:** Scans and plays audio files stored right on your device (`localScanner.ts`).
+- **Playlist Import:** Bring existing playlists into Shorty (`playlistImport.ts`).
+- **Backup & Restore:** Export and restore your library, settings, and playlists (`backupRestore.ts`).
+- **Cache & Storage Manager:** Inspect and clean cached audio/artwork from Settings (`settings/storage.tsx` + `cacheManager.ts`).
+- **Return YouTube Dislike (RYD):** Surfacing community ratings for YouTube tracks (`ryd.ts`).
+- **Animated Canvas & Constellation Splash:** Motion backdrops and custom launch splash (`canvas.ts` + `ConstellationSplash.tsx`).
+
 ---
 
 ## 📥 Download & Installation
@@ -190,6 +207,23 @@ shorty-web/             # Standalone HTML/CSS/JS showcase website
 ## 🌐 Web Showcase
 
 See [`shorty-web/README.md`](shorty-web/README.md) for details on the standalone showcase site (excluded from EAS builds via `.easignore`).
+
+---
+
+## 🙏 Credits
+
+Style and design inspiration from **[YumaPlayer](https://github.com/MuwMx/YumaPlayer)** — rebuilt and crafted on **Expo / React Native** for Shorty.
+
+Special thanks to these open-source projects and databases:
+
+- **[ArchiveTune](https://github.com/rukamori/ArchiveTune)** for the playback foundation, settings base, and core layout.
+- **[Meld](https://github.com/FrancescoGrazioso/Meld)** for the Spotify hybrid integration.
+- **[Mochy Music](https://github.com/realidkroo/Mochy-Music)** for UI themes and visual components.
+- **[Stash](https://github.com/rawnaldclark/Stash)** for lossless FLAC streaming and download ideas.
+- **[Metrolist](https://github.com/mostafaalagamy/Metrolist)** and **[SimpMusic](https://github.com/maxrave-dev/SimpMusic)** for early lyrics parsing and UI ideas.
+- **[PixelPlayer](https://github.com/theovilardo/PixelPlayer)** for swipe mechanics and queue design.
+- **[QBDLX](https://github.com/ImAiiR/QobuzDownloaderX)** for the lossless streaming backend.
+- **[LRCLIB](https://lrclib.net/)** and **[BetterLyrics](https://better-lyrics.boidu.dev/)** for open synced lyrics databases.
 
 ---
 
