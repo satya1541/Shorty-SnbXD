@@ -1,4 +1,3 @@
-import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import {
   Activity,
@@ -26,6 +25,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { getDisplayAppVersion } from '@/constants/version';
 import {
   AnimatedHomeBackground,
   SectionHeader,
@@ -273,7 +273,7 @@ export default function IntegrationsSettingsScreen() {
     }
   }, [config.listenBrainzToken, haptics, patchConfig, showNotice, validatingLb]);
 
-  const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+  const appVersion = getDisplayAppVersion();
   const cloudReady = cloudDbConfigured || CLOUD_DB_CONFIG.configured;
 
   return (

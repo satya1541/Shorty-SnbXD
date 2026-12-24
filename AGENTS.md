@@ -29,6 +29,13 @@ Run lint and typecheck before declaring any task done.
 - Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
 - Docs: https://docs.expo.dev/router/introduction.md
 
+## Versioning (4-part OTA scheme)
+
+- Use `<baseApkVersion>.<otaRevision>` (e.g. `0.1.5.1`, `0.1.5.2`, ...) managed in `src/constants/version.ts` (`OTA_REVISION`).
+- **Never** bump `app.json` `"version"` for JS/asset OTA updates — `runtimeVersion` uses `policy: "appVersion"`, so changing `app.json` version breaks OTA delivery to installed APKs.
+- On every OTA update: increment `OTA_REVISION` in `src/constants/version.ts` and include the new `v0.1.5.x` label in the EAS update message.
+- On every new native APK build (when `app.json` version is bumped): reset `OTA_REVISION = 0`.
+
 ## Building with EAS
 
 Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.

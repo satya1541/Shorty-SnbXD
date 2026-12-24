@@ -1,9 +1,9 @@
-import Constants from 'expo-constants';
 import { getDocumentAsync } from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
 
+import { getDisplayAppVersion } from '@/constants/version';
 import { songDao, type SearchHistoryRow } from '@/db';
 import { getInnerTubeAuth, setInnerTubeAuth } from '@/services/api';
 import { saveYouTubeLoginContext } from '@/services/auth';
@@ -224,8 +224,7 @@ function emptySummary(): BackupSummary {
 }
 
 function getAppVersion(): string {
-  const version = Constants.expoConfig?.version;
-  return typeof version === 'string' && version.trim().length > 0 ? version.trim() : '1.0.0';
+  return getDisplayAppVersion();
 }
 
 function formatTimestampForFileName(timestampMs: number): string {

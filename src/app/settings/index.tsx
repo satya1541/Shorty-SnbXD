@@ -1,4 +1,3 @@
-import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, type Href } from 'expo-router';
@@ -38,6 +37,7 @@ import {
   YumaPressable,
   YumaSegmentGroup,
 } from '@/components/yds';
+import { getDisplayAppVersion } from '@/constants/version';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import {
@@ -138,8 +138,7 @@ export default function SettingsIndexScreen() {
     return subscribePlaybackDebugEnabled(setDebugOn);
   }, []);
 
-  const appVersion =
-    Constants.expoConfig?.version ?? Updates.runtimeVersion ?? '0.1.4';
+  const appVersion = getDisplayAppVersion();
   const channelLabel = Updates.channel ? ` · ${Updates.channel}` : '';
 
   const handleUpdatePress = useCallback(async () => {

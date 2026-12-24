@@ -19,9 +19,10 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
 import { Platform } from 'react-native';
+
+import { getDisplayAppVersion } from '@/constants/version';
 
 export type DebugLogTag =
   | 'TTFS'
@@ -128,7 +129,7 @@ export async function setPlaybackDebugEnabled(enabled: boolean): Promise<void> {
       iso: new Date(now).toISOString(),
       tag: 'PLAYER',
       message: 'Debug recording enabled',
-      detail: `v${Constants.expoConfig?.version ?? 'unknown'} (${Platform.OS} ${String(Platform.Version)})`,
+      detail: `v${getDisplayAppVersion()} (${Platform.OS} ${String(Platform.Version)})`,
     });
     if (entries.length > MAX_ENTRIES) entries.length = MAX_ENTRIES;
     notifyLogListeners();
@@ -242,7 +243,7 @@ export function buildPlaybackDebugJsonExport(): string {
     schema: 'shorty-debug-v1',
     exportedAt: new Date().toISOString(),
     meta: {
-      appVersion: Constants.expoConfig?.version ?? 'unknown',
+      appVersion: getDisplayAppVersion(),
       runtimeVersion: Updates.runtimeVersion ?? null,
       channel: Updates.channel ?? null,
       updateId: Updates.updateId ?? null,
@@ -259,7 +260,7 @@ export function buildPlaybackDebugJsonExport(): string {
 export function formatPlaybackDebugReport(): string {
   const summary = buildSummary();
   const header = [
-    `Shorty Debug Report (v${Constants.expoConfig?.version ?? 'unknown'} | ${Platform.OS} ${String(Platform.Version)} | ch=${Updates.channel ?? 'none'})`,
+    `Shorty Debug Report (v${getDisplayAppVersion()} | ${Platform.OS} ${String(Platform.Version)} | ch=${Updates.channel ?? 'none'})`,
     `Entries: ${summary.totalEntries} | Errors: ${summary.errorCount} | Fallbacks: ${summary.fallbackCount} | Avg TTFS: ${summary.avgTtfsMs ?? 'n/a'}ms (max ${summary.maxTtfsMs ?? 'n/a'}ms)`,
     `---`,
   ].join('\n');
