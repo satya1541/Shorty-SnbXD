@@ -1,0 +1,9 @@
+{
+  "platforms": ["android", "apple"],
+  "apple": {
+    "modules": ["ShortyNativeModule"]
+  },
+  "android": {
+    "modules": ["com.shorty.shortynative.ShortyNativeModule"]
+  }
+}

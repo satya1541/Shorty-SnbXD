@@ -1,18 +1,234 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import 'react-native-gesture-handler';
+
+import { useFonts } from 'expo-font';
+import * as Linking from 'expo-linking';
+import { Stack, router } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { StyleSheet } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { TrackActionsSheet, UnifiedPlayerSheet } from '@/components/player';
+import {
+  BackdropRecessionProvider,
+  ConstellationSplash,
+  MonochromeSessionBanner,
+  NetworkStatusBanner,
+  YumaBackdropShell,
+} from '@/components/yds';
+import { AudioProvider, useAudio } from '@/contexts/AudioContext';
+import { AuthProvider } from '@/contexts/AuthContext';
+import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
+import { VideoProvider } from '@/contexts/VideoContext';
+import { initDatabase } from '@/db';
+import { POPPINS_FONT_ASSETS } from '@/theme';
 
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+const STARTUP_TIMEOUT_MS = 3500;
+
+function parseShortyDeepLink(url: string): { host: string; action: string } | null {
+  try {
+    const parsed = Linking.parse(url);
+    const host = (parsed.hostname ?? '').toLowerCase();
+    const path = (parsed.path ?? '').replace(/^\/+|\/+$/g, '').toLowerCase();
+
+    if (host === 'widget' || host === 'tile') {
+      return { host, action: path };
+    }
+
+    // Fallback for URI forms where path carries `widget/<action>` or `tile/<action>`.
+    const segments = path.split('/').filter(Boolean);
+    if (segments.length >= 2 && (segments[0] === 'widget' || segments[0] === 'tile')) {
+      return { host: segments[0], action: segments[1] };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function ShortyShell() {
+  const { palette, appearance, isDark } = useTheme();
+  const { togglePlayPause, skipNext, skipPrevious } = useAudio();
+  const handledInitialUrlRef = useRef(false);
+  const [showSplash, setShowSplash] = useState(true);
+
+  const actionsRef = useRef({ togglePlayPause, skipNext, skipPrevious });
+  useEffect(() => {
+    actionsRef.current = { togglePlayPause, skipNext, skipPrevious };
+  }, [togglePlayPause, skipNext, skipPrevious]);
+
+  const handleDeepLink = useCallback((rawUrl: string | null | undefined) => {
+    if (!rawUrl) return;
+    const target = parseShortyDeepLink(rawUrl);
+    if (!target) return;
+
+    if (target.host === 'widget') {
+      switch (target.action) {
+        case 'toggle':
+          void actionsRef.current.togglePlayPause();
+          break;
+        case 'next':
+          void actionsRef.current.skipNext();
+          break;
+        case 'prev':
+          void actionsRef.current.skipPrevious();
+          break;
+        case 'open':
+          router.navigate('/(tabs)');
+          break;
+        default:
+          break;
+      }
+      return;
+    }
+
+    if (target.host === 'tile') {
+      switch (target.action) {
+        case 'recognize':
+          router.push('/recognize');
+          break;
+        case 'aod':
+          router.navigate('/(tabs)');
+          break;
+        default:
+          break;
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!handledInitialUrlRef.current) {
+      handledInitialUrlRef.current = true;
+      Linking.getInitialURL()
+        .then((url) => {
+          handleDeepLink(url);
+        })
+        .catch(() => {});
+    }
+
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      handleDeepLink(url);
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [handleDeepLink]);
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <YumaBackdropShell>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: palette.background },
+          }}
+        >
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="explore" />
+          <Stack.Screen name="album/[id]" />
+          <Stack.Screen name="artist/[id]" />
+          <Stack.Screen name="playlist/[id]" />
+          <Stack.Screen name="video" options={{ presentation: 'fullScreenModal' }} />
+          <Stack.Screen name="recap" />
+          <Stack.Screen name="recognize" />
+          <Stack.Screen name="login" />
+          <Stack.Screen name="settings/index" />
+          <Stack.Screen name="settings/audiolab" />
+          <Stack.Screen name="settings/playback" />
+          <Stack.Screen name="settings/appearance" />
+          <Stack.Screen name="settings/lyrics" />
+          <Stack.Screen name="settings/storage" />
+          <Stack.Screen name="settings/integrations" />
+          <Stack.Screen name="settings/debug" />
+        </Stack>
+      </YumaBackdropShell>
+
+      <UnifiedPlayerSheet />
+      <TrackActionsSheet />
+      <NetworkStatusBanner />
+      <MonochromeSessionBanner />
+      {showSplash ? (
+        <ConstellationSplash
+          visible={showSplash}
+          shape={appearance.splashShape}
+          onFinish={() => setShowSplash(false)}
+        />
+      ) : null}
+    </>
   );
 }
+
+export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts(POPPINS_FONT_ASSETS);
+  const [dbReady, setDbReady] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
+  const splashHiddenRef = useRef(false);
+
+  useEffect(() => {
+    let mounted = true;
+    initDatabase()
+      .catch((error) => {
+        console.warn('[Shorty] Failed to initialize database:', error);
+      })
+      .finally(() => {
+        if (mounted) {
+          setDbReady(true);
+        }
+      });
+
+    const timeoutId = setTimeout(() => {
+      if (mounted) {
+        setTimedOut(true);
+      }
+    }, STARTUP_TIMEOUT_MS);
+
+    return () => {
+      mounted = false;
+      clearTimeout(timeoutId);
+    };
+  }, []);
+
+  const isAppReady = timedOut || ((fontsLoaded || Boolean(fontError)) && dbReady);
+
+  useEffect(() => {
+    if (isAppReady && !splashHiddenRef.current) {
+      splashHiddenRef.current = true;
+      SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [isAppReady]);
+
+  if (!isAppReady) {
+    return null;
+  }
+
+  return (
+    <GestureHandlerRootView style={styles.root}>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <AudioProvider>
+              <VideoProvider>
+                <BackdropRecessionProvider>
+                  <ShortyShell />
+                </BackdropRecessionProvider>
+              </VideoProvider>
+            </AudioProvider>
+          </AuthProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: '#361047',
+  },
+});

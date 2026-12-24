@@ -1,0 +1,47 @@
+# Dependencies & build artifacts
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+*.tsbuildinfo
+
+# Generated native folders
+/ios
+/android
+
+# Native module Gradle caches
+modules/*/.gradle/
+modules/*/android/.gradle/
+modules/*/android/build/
+.kotlin/
+
+# Reference repos & media (3 GB — never upload to EAS)
+/Inspiration
+/inspiration
+/android icon pack
+/shorty-promo
+/shorty-web
+/ui-animation
+/*.mp4
+/*.mov
+/example
+
+# Secrets & signing keys (keep out of build archive)
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+.env*.local
+*service-account*.json
+google-services*.json
+
+# Misc
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store

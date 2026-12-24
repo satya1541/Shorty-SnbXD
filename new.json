@@ -1,0 +1,887 @@
+{
+  "schema": "shorty-debug-v1",
+  "exportedAt": "2026-12-23T10:37:30.058Z",
+  "meta": {
+    "appVersion": "0.1.5",
+    "runtimeVersion": "0.1.5",
+    "channel": "preview",
+    "updateId": "01a2a274-2fe5-7287-9b70-0fbd10fe1f44",
+    "platform": "android",
+    "osVersion": "36",
+    "debugEnabled": true
+  },
+  "summary": {
+    "totalEntries": 88,
+    "errorCount": 11,
+    "fallbackCount": 7,
+    "ttfsSamples": 1,
+    "avgTtfsMs": 5532,
+    "maxTtfsMs": 5532,
+    "resolveCount": 13,
+    "cacheHits": 6
+  },
+  "entries": [
+    {
+      "id": 1,
+      "ts": 1798022112401,
+      "iso": "2026-12-23T10:35:12.401Z",
+      "tag": "PLAYER",
+      "message": "Debug recording enabled",
+      "detail": "v0.1.5 (android 36)"
+    },
+    {
+      "id": 2,
+      "ts": 1798022121291,
+      "iso": "2026-12-23T10:35:21.291Z",
+      "tag": "SKIP",
+      "message": "load \"FA FA FA (From \"O.M: Operation Mole\")\"",
+      "detail": "youtube:slL2-2sNW_E dur=0s preload=false"
+    },
+    {
+      "id": 3,
+      "ts": 1798022121335,
+      "iso": "2026-12-23T10:35:21.335Z",
+      "tag": "PLAYER",
+      "message": "replace(primary) \"FA FA FA (From \"O.M: Operation Mole\")\"",
+      "detail": "youtube mp4a.40.2 130kbps hdr=true"
+    },
+    {
+      "id": 4,
+      "ts": 1798022125401,
+      "iso": "2026-12-23T10:35:25.401Z",
+      "tag": "ERROR",
+      "message": "ExoPlayer ERROR_CODE_IO_BAD_HTTP_STATUS \"FA FA FA (From \"O.M: Operation Mole\")\"",
+      "detail": "http=403 e02: Response code: 403",
+      "data": {
+        "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS",
+        "httpStatus": 403
+      }
+    },
+    {
+      "id": 5,
+      "ts": 1798022125401,
+      "iso": "2026-12-23T10:35:25.401Z",
+      "tag": "FALLBACK",
+      "message": "ExoPlayer error on \"FA FA FA (From \"O.M: Operation Mole\")\" -> retry AAC",
+      "detail": "Source error"
+    },
+    {
+      "id": 6,
+      "ts": 1798022125593,
+      "iso": "2026-12-23T10:35:25.593Z",
+      "tag": "INNERTUBE",
+      "message": "MOBILE OK slL2-2sNW_E itag=599",
+      "detail": "mp4a.40.5 31kbps preferAac=true dur=176s"
+    },
+    {
+      "id": 7,
+      "ts": 1798022125614,
+      "iso": "2026-12-23T10:35:25.614Z",
+      "tag": "INNERTUBE",
+      "message": "ANDROID_VR_1_65_10 OK slL2-2sNW_E itag=140",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=176s"
+    },
+    {
+      "id": 8,
+      "ts": 1798022125706,
+      "iso": "2026-12-23T10:35:25.706Z",
+      "tag": "INNERTUBE",
+      "message": "IOS OK slL2-2sNW_E itag=140",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=176s"
+    },
+    {
+      "id": 9,
+      "ts": 1798022125706,
+      "iso": "2026-12-23T10:35:25.706Z",
+      "tag": "RESOLVE",
+      "message": "\"FA FA FA (From \"O.M: Operation Mole\")\" -> youtube (305ms)",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=176s",
+      "data": {
+        "elapsedMs": 305,
+        "cacheHit": false,
+        "source": "youtube",
+        "codec": "mp4a.40.2",
+        "bitrateKbps": 130
+      }
+    },
+    {
+      "id": 10,
+      "ts": 1798022129806,
+      "iso": "2026-12-23T10:35:29.806Z",
+      "tag": "ERROR",
+      "message": "ExoPlayer ERROR_CODE_IO_BAD_HTTP_STATUS \"FA FA FA (From \"O.M: Operation Mole\")\"",
+      "detail": "http=403 e02: Response code: 403",
+      "data": {
+        "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS",
+        "httpStatus": 403
+      }
+    },
+    {
+      "id": 11,
+      "ts": 1798022132445,
+      "iso": "2026-12-23T10:35:32.445Z",
+      "tag": "SKIP",
+      "message": "load \"FA FA FA (From \"O.M: Operation Mole\")\"",
+      "detail": "youtube:slL2-2sNW_E dur=0s preload=false"
+    },
+    {
+      "id": 12,
+      "ts": 1798022132467,
+      "iso": "2026-12-23T10:35:32.467Z",
+      "tag": "PLAYER",
+      "message": "replace(primary) \"FA FA FA (From \"O.M: Operation Mole\")\"",
+      "detail": "youtube mp4a.40.2 130kbps hdr=true"
+    },
+    {
+      "id": 13,
+      "ts": 1798022133018,
+      "iso": "2026-12-23T10:35:33.018Z",
+      "tag": "RESOLVE",
+      "message": "CACHE HIT \"Aeroplane (From \"Think Indie\")\"",
+      "detail": "youtube opus 141kbps",
+      "data": {
+        "cacheHit": true,
+        "source": "youtube",
+        "bitrateKbps": 141
+      }
+    },
+    {
+      "id": 14,
+      "ts": 1798022136603,
+      "iso": "2026-12-23T10:35:36.603Z",
+      "tag": "ERROR",
+      "message": "ExoPlayer ERROR_CODE_IO_BAD_HTTP_STATUS \"FA FA FA (From \"O.M: Operation Mole\")\"",
+      "detail": "http=403 e02: Response code: 403",
+      "data": {
+        "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS",
+        "httpStatus": 403
+      }
+    },
+    {
+      "id": 15,
+      "ts": 1798022136603,
+      "iso": "2026-12-23T10:35:36.603Z",
+      "tag": "FALLBACK",
+      "message": "ExoPlayer error on \"FA FA FA (From \"O.M: Operation Mole\")\" -> retry AAC",
+      "detail": "Source error"
+    },
+    {
+      "id": 16,
+      "ts": 1798022136826,
+      "iso": "2026-12-23T10:35:36.826Z",
+      "tag": "INNERTUBE",
+      "message": "ANDROID_VR_1_65_10 OK slL2-2sNW_E itag=140",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=176s"
+    },
+    {
+      "id": 17,
+      "ts": 1798022136846,
+      "iso": "2026-12-23T10:35:36.846Z",
+      "tag": "INNERTUBE",
+      "message": "IOS OK slL2-2sNW_E itag=140",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=176s"
+    },
+    {
+      "id": 18,
+      "ts": 1798022136885,
+      "iso": "2026-12-23T10:35:36.885Z",
+      "tag": "INNERTUBE",
+      "message": "MOBILE OK slL2-2sNW_E itag=599",
+      "detail": "mp4a.40.5 31kbps preferAac=true dur=176s"
+    },
+    {
+      "id": 19,
+      "ts": 1798022136886,
+      "iso": "2026-12-23T10:35:36.886Z",
+      "tag": "RESOLVE",
+      "message": "\"FA FA FA (From \"O.M: Operation Mole\")\" -> youtube (282ms)",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=176s",
+      "data": {
+        "elapsedMs": 282,
+        "cacheHit": false,
+        "source": "youtube",
+        "codec": "mp4a.40.2",
+        "bitrateKbps": 130
+      }
+    },
+    {
+      "id": 20,
+      "ts": 1798022140976,
+      "iso": "2026-12-23T10:35:40.976Z",
+      "tag": "ERROR",
+      "message": "ExoPlayer ERROR_CODE_IO_BAD_HTTP_STATUS \"FA FA FA (From \"O.M: Operation Mole\")\"",
+      "detail": "http=403 e02: Response code: 403",
+      "data": {
+        "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS",
+        "httpStatus": 403
+      }
+    },
+    {
+      "id": 21,
+      "ts": 1798022162021,
+      "iso": "2026-12-23T10:36:02.021Z",
+      "tag": "SKIP",
+      "message": "load \"FA FA FA (From \"O.M: Operation Mole\")\"",
+      "detail": "youtube:slL2-2sNW_E dur=0s preload=false"
+    },
+    {
+      "id": 22,
+      "ts": 1798022162042,
+      "iso": "2026-12-23T10:36:02.042Z",
+      "tag": "PLAYER",
+      "message": "replace(primary) \"FA FA FA (From \"O.M: Operation Mole\")\"",
+      "detail": "youtube mp4a.40.2 130kbps hdr=true"
+    },
+    {
+      "id": 23,
+      "ts": 1798022162588,
+      "iso": "2026-12-23T10:36:02.588Z",
+      "tag": "RESOLVE",
+      "message": "CACHE HIT \"Aeroplane (From \"Think Indie\")\"",
+      "detail": "youtube opus 141kbps",
+      "data": {
+        "cacheHit": true,
+        "source": "youtube",
+        "bitrateKbps": 141
+      }
+    },
+    {
+      "id": 24,
+      "ts": 1798022166361,
+      "iso": "2026-12-23T10:36:06.361Z",
+      "tag": "ERROR",
+      "message": "ExoPlayer ERROR_CODE_IO_BAD_HTTP_STATUS \"FA FA FA (From \"O.M: Operation Mole\")\"",
+      "detail": "http=403 e02: Response code: 403",
+      "data": {
+        "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS",
+        "httpStatus": 403
+      }
+    },
+    {
+      "id": 25,
+      "ts": 1798022166361,
+      "iso": "2026-12-23T10:36:06.361Z",
+      "tag": "FALLBACK",
+      "message": "ExoPlayer error on \"FA FA FA (From \"O.M: Operation Mole\")\" -> retry AAC",
+      "detail": "Source error"
+    },
+    {
+      "id": 26,
+      "ts": 1798022166615,
+      "iso": "2026-12-23T10:36:06.615Z",
+      "tag": "INNERTUBE",
+      "message": "MOBILE OK slL2-2sNW_E itag=599",
+      "detail": "mp4a.40.5 31kbps preferAac=true dur=176s"
+    },
+    {
+      "id": 27,
+      "ts": 1798022166633,
+      "iso": "2026-12-23T10:36:06.633Z",
+      "tag": "INNERTUBE",
+      "message": "IOS OK slL2-2sNW_E itag=140",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=176s"
+    },
+    {
+      "id": 28,
+      "ts": 1798022166682,
+      "iso": "2026-12-23T10:36:06.682Z",
+      "tag": "INNERTUBE",
+      "message": "ANDROID_VR_1_65_10 OK slL2-2sNW_E itag=140",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=176s"
+    },
+    {
+      "id": 29,
+      "ts": 1798022166682,
+      "iso": "2026-12-23T10:36:06.682Z",
+      "tag": "RESOLVE",
+      "message": "\"FA FA FA (From \"O.M: Operation Mole\")\" -> youtube (321ms)",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=176s",
+      "data": {
+        "elapsedMs": 321,
+        "cacheHit": false,
+        "source": "youtube",
+        "codec": "mp4a.40.2",
+        "bitrateKbps": 130
+      }
+    },
+    {
+      "id": 30,
+      "ts": 1798022170843,
+      "iso": "2026-12-23T10:36:10.843Z",
+      "tag": "ERROR",
+      "message": "ExoPlayer ERROR_CODE_IO_BAD_HTTP_STATUS \"FA FA FA (From \"O.M: Operation Mole\")\"",
+      "detail": "http=403 e02: Response code: 403",
+      "data": {
+        "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS",
+        "httpStatus": 403
+      }
+    },
+    {
+      "id": 31,
+      "ts": 1798022171879,
+      "iso": "2026-12-23T10:36:11.879Z",
+      "tag": "SKIP",
+      "message": "load \"Aeroplane (From \"Think Indie\")\"",
+      "detail": "youtube:SXWIeMZy2UY dur=169s preload=true"
+    },
+    {
+      "id": 32,
+      "ts": 1798022171888,
+      "iso": "2026-12-23T10:36:11.888Z",
+      "tag": "PLAYER",
+      "message": "replace(primary) \"Aeroplane (From \"Think Indie\")\"",
+      "detail": "youtube opus 141kbps hdr=true"
+    },
+    {
+      "id": 33,
+      "ts": 1798022172436,
+      "iso": "2026-12-23T10:36:12.436Z",
+      "tag": "RESOLVE",
+      "message": "CACHE HIT \"Hey Minnale (From \"Amaran\") (Tamil)\"",
+      "detail": "youtube opus 137kbps",
+      "data": {
+        "cacheHit": true,
+        "source": "youtube",
+        "bitrateKbps": 137
+      }
+    },
+    {
+      "id": 34,
+      "ts": 1798022172863,
+      "iso": "2026-12-23T10:36:12.863Z",
+      "tag": "INNERTUBE",
+      "message": "ANDROID_VR_1_65_10 OK cQr7CiRUsJU itag=251",
+      "detail": "opus 139kbps preferAac=false dur=239s"
+    },
+    {
+      "id": 35,
+      "ts": 1798022172864,
+      "iso": "2026-12-23T10:36:12.864Z",
+      "tag": "INNERTUBE",
+      "message": "IOS OK cQr7CiRUsJU itag=251",
+      "detail": "opus 139kbps preferAac=false dur=239s"
+    },
+    {
+      "id": 36,
+      "ts": 1798022173099,
+      "iso": "2026-12-23T10:36:13.099Z",
+      "tag": "INNERTUBE",
+      "message": "MOBILE OK cQr7CiRUsJU itag=251",
+      "detail": "opus 139kbps preferAac=false dur=239s"
+    },
+    {
+      "id": 37,
+      "ts": 1798022173100,
+      "iso": "2026-12-23T10:36:13.100Z",
+      "tag": "SAAVN",
+      "message": "search \"Vignesh Nayagam I fixed the Kalyani Shreya Ghoshal remix\" -> 0 (302ms)",
+      "detail": "timeout/null",
+      "data": {
+        "elapsedMs": 302,
+        "count": 0
+      }
+    },
+    {
+      "id": 38,
+      "ts": 1798022175952,
+      "iso": "2026-12-23T10:36:15.952Z",
+      "tag": "ERROR",
+      "message": "ExoPlayer ERROR_CODE_IO_BAD_HTTP_STATUS \"Aeroplane (From \"Think Indie\")\"",
+      "detail": "http=403 e02: Response code: 403",
+      "data": {
+        "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS",
+        "httpStatus": 403
+      }
+    },
+    {
+      "id": 39,
+      "ts": 1798022175952,
+      "iso": "2026-12-23T10:36:15.952Z",
+      "tag": "FALLBACK",
+      "message": "ExoPlayer error on \"Aeroplane (From \"Think Indie\")\" -> retry AAC",
+      "detail": "Source error"
+    },
+    {
+      "id": 40,
+      "ts": 1798022176408,
+      "iso": "2026-12-23T10:36:16.408Z",
+      "tag": "INNERTUBE",
+      "message": "ANDROID_VR_1_65_10 OK SXWIeMZy2UY itag=140",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=168s"
+    },
+    {
+      "id": 41,
+      "ts": 1798022176461,
+      "iso": "2026-12-23T10:36:16.461Z",
+      "tag": "INNERTUBE",
+      "message": "IOS OK SXWIeMZy2UY itag=140",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=168s"
+    },
+    {
+      "id": 42,
+      "ts": 1798022176481,
+      "iso": "2026-12-23T10:36:16.481Z",
+      "tag": "INNERTUBE",
+      "message": "MOBILE OK SXWIeMZy2UY itag=599",
+      "detail": "mp4a.40.5 31kbps preferAac=true dur=168s"
+    },
+    {
+      "id": 43,
+      "ts": 1798022176482,
+      "iso": "2026-12-23T10:36:16.482Z",
+      "tag": "RESOLVE",
+      "message": "\"Aeroplane (From \"Think Indie\")\" -> youtube (530ms)",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=168s",
+      "data": {
+        "elapsedMs": 530,
+        "cacheHit": false,
+        "source": "youtube",
+        "codec": "mp4a.40.2",
+        "bitrateKbps": 130
+      }
+    },
+    {
+      "id": 44,
+      "ts": 1798022176534,
+      "iso": "2026-12-23T10:36:16.534Z",
+      "tag": "SAAVN",
+      "message": "search \"Paal Dabba Aeroplane (From \"Think Indie\")\" -> 0 (225ms)",
+      "detail": "timeout/null",
+      "data": {
+        "elapsedMs": 225,
+        "count": 0
+      }
+    },
+    {
+      "id": 45,
+      "ts": 1798022180613,
+      "iso": "2026-12-23T10:36:20.613Z",
+      "tag": "ERROR",
+      "message": "ExoPlayer ERROR_CODE_IO_BAD_HTTP_STATUS \"Aeroplane (From \"Think Indie\")\"",
+      "detail": "http=403 e02: Response code: 403",
+      "data": {
+        "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS",
+        "httpStatus": 403
+      }
+    },
+    {
+      "id": 46,
+      "ts": 1798022212055,
+      "iso": "2026-12-23T10:36:52.055Z",
+      "tag": "SKIP",
+      "message": "load \"Hey Minnale (From \"Amaran\") (Tamil)\"",
+      "detail": "youtube:OJLWj10MC_A dur=230s preload=true"
+    },
+    {
+      "id": 47,
+      "ts": 1798022212065,
+      "iso": "2026-12-23T10:36:52.065Z",
+      "tag": "PLAYER",
+      "message": "replace(primary) \"Hey Minnale (From \"Amaran\") (Tamil)\"",
+      "detail": "youtube opus 137kbps hdr=true"
+    },
+    {
+      "id": 48,
+      "ts": 1798022212625,
+      "iso": "2026-12-23T10:36:52.625Z",
+      "tag": "RESOLVE",
+      "message": "CACHE HIT \"I fixed the Kalyani Shreya Ghoshal remix\"",
+      "detail": "youtube opus 139kbps",
+      "data": {
+        "cacheHit": true,
+        "source": "youtube",
+        "bitrateKbps": 139
+      }
+    },
+    {
+      "id": 49,
+      "ts": 1798022212888,
+      "iso": "2026-12-23T10:36:52.888Z",
+      "tag": "INNERTUBE",
+      "message": "ANDROID_VR_1_65_10 OK PtsnbY0Hgd4 itag=251",
+      "detail": "opus 125kbps preferAac=false dur=64s"
+    },
+    {
+      "id": 50,
+      "ts": 1798022212921,
+      "iso": "2026-12-23T10:36:52.921Z",
+      "tag": "INNERTUBE",
+      "message": "MOBILE OK PtsnbY0Hgd4 itag=251",
+      "detail": "opus 125kbps preferAac=false dur=64s"
+    },
+    {
+      "id": 51,
+      "ts": 1798022213131,
+      "iso": "2026-12-23T10:36:53.131Z",
+      "tag": "INNERTUBE",
+      "message": "IOS OK PtsnbY0Hgd4 itag=251",
+      "detail": "opus 125kbps preferAac=false dur=64s"
+    },
+    {
+      "id": 52,
+      "ts": 1798022213132,
+      "iso": "2026-12-23T10:36:53.132Z",
+      "tag": "SAAVN",
+      "message": "search \"Dj Reyz Tout Donner X Selfie Pulla (Extended Version)\" -> 0 (154ms)",
+      "detail": "timeout/null",
+      "data": {
+        "elapsedMs": 154,
+        "count": 0
+      }
+    },
+    {
+      "id": 53,
+      "ts": 1798022215953,
+      "iso": "2026-12-23T10:36:55.953Z",
+      "tag": "ERROR",
+      "message": "ExoPlayer ERROR_CODE_IO_BAD_HTTP_STATUS \"Hey Minnale (From \"Amaran\") (Tamil)\"",
+      "detail": "http=403 e02: Response code: 403",
+      "data": {
+        "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS",
+        "httpStatus": 403
+      }
+    },
+    {
+      "id": 54,
+      "ts": 1798022215953,
+      "iso": "2026-12-23T10:36:55.953Z",
+      "tag": "FALLBACK",
+      "message": "ExoPlayer error on \"Hey Minnale (From \"Amaran\") (Tamil)\" -> retry AAC",
+      "detail": "Source error"
+    },
+    {
+      "id": 55,
+      "ts": 1798022216302,
+      "iso": "2026-12-23T10:36:56.302Z",
+      "tag": "INNERTUBE",
+      "message": "IOS OK OJLWj10MC_A itag=140",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=230s"
+    },
+    {
+      "id": 56,
+      "ts": 1798022216359,
+      "iso": "2026-12-23T10:36:56.359Z",
+      "tag": "INNERTUBE",
+      "message": "MOBILE OK OJLWj10MC_A itag=599",
+      "detail": "mp4a.40.5 31kbps preferAac=true dur=230s"
+    },
+    {
+      "id": 57,
+      "ts": 1798022216370,
+      "iso": "2026-12-23T10:36:56.370Z",
+      "tag": "INNERTUBE",
+      "message": "ANDROID_VR_1_65_10 OK OJLWj10MC_A itag=140",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=230s"
+    },
+    {
+      "id": 58,
+      "ts": 1798022216371,
+      "iso": "2026-12-23T10:36:56.371Z",
+      "tag": "RESOLVE",
+      "message": "\"Hey Minnale (From \"Amaran\") (Tamil)\" -> youtube (418ms)",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=230s",
+      "data": {
+        "elapsedMs": 418,
+        "cacheHit": false,
+        "source": "youtube",
+        "codec": "mp4a.40.2",
+        "bitrateKbps": 130
+      }
+    },
+    {
+      "id": 59,
+      "ts": 1798022216430,
+      "iso": "2026-12-23T10:36:56.430Z",
+      "tag": "SAAVN",
+      "message": "search \"Haricharan Hey Minnale (From \"Amaran\") (Tamil)\" -> 0 (113ms)",
+      "detail": "timeout/null",
+      "data": {
+        "elapsedMs": 113,
+        "count": 0
+      }
+    },
+    {
+      "id": 60,
+      "ts": 1798022219940,
+      "iso": "2026-12-23T10:36:59.940Z",
+      "tag": "SKIP",
+      "message": "load \"I fixed the Kalyani Shreya Ghoshal remix\"",
+      "detail": "youtube:cQr7CiRUsJU dur=239s preload=true"
+    },
+    {
+      "id": 61,
+      "ts": 1798022219946,
+      "iso": "2026-12-23T10:36:59.946Z",
+      "tag": "PLAYER",
+      "message": "replace(primary) \"I fixed the Kalyani Shreya Ghoshal remix\"",
+      "detail": "youtube opus 139kbps hdr=true"
+    },
+    {
+      "id": 62,
+      "ts": 1798022220501,
+      "iso": "2026-12-23T10:37:00.501Z",
+      "tag": "RESOLVE",
+      "message": "CACHE HIT \"Tout Donner X Selfie Pulla (Extended Version)\"",
+      "detail": "youtube opus 125kbps",
+      "data": {
+        "cacheHit": true,
+        "source": "youtube",
+        "bitrateKbps": 125
+      }
+    },
+    {
+      "id": 63,
+      "ts": 1798022220964,
+      "iso": "2026-12-23T10:37:00.964Z",
+      "tag": "INNERTUBE",
+      "message": "ANDROID_VR_1_65_10 OK Kg5jNaJ4OtI itag=251",
+      "detail": "opus 135kbps preferAac=false dur=77s"
+    },
+    {
+      "id": 64,
+      "ts": 1798022220981,
+      "iso": "2026-12-23T10:37:00.981Z",
+      "tag": "INNERTUBE",
+      "message": "MOBILE OK Kg5jNaJ4OtI itag=251",
+      "detail": "opus 135kbps preferAac=false dur=77s"
+    },
+    {
+      "id": 65,
+      "ts": 1798022221038,
+      "iso": "2026-12-23T10:37:01.038Z",
+      "tag": "INNERTUBE",
+      "message": "IOS OK Kg5jNaJ4OtI itag=251",
+      "detail": "opus 135kbps preferAac=false dur=77s"
+    },
+    {
+      "id": 66,
+      "ts": 1798022221039,
+      "iso": "2026-12-23T10:37:01.039Z",
+      "tag": "SAAVN",
+      "message": "search \"Shayanthan Music Ava Enna Enna Thedi Vantha Radhimaa Multimix\" -> 0 (181ms)",
+      "detail": "timeout/null",
+      "data": {
+        "elapsedMs": 181,
+        "count": 0
+      }
+    },
+    {
+      "id": 67,
+      "ts": 1798022223739,
+      "iso": "2026-12-23T10:37:03.739Z",
+      "tag": "ERROR",
+      "message": "ExoPlayer ERROR_CODE_IO_BAD_HTTP_STATUS \"I fixed the Kalyani Shreya Ghoshal remix\"",
+      "detail": "http=403 e02: Response code: 403",
+      "data": {
+        "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS",
+        "httpStatus": 403
+      }
+    },
+    {
+      "id": 68,
+      "ts": 1798022223739,
+      "iso": "2026-12-23T10:37:03.739Z",
+      "tag": "FALLBACK",
+      "message": "ExoPlayer error on \"I fixed the Kalyani Shreya Ghoshal remix\" -> retry AAC",
+      "detail": "Source error"
+    },
+    {
+      "id": 69,
+      "ts": 1798022223982,
+      "iso": "2026-12-23T10:37:03.982Z",
+      "tag": "SKIP",
+      "message": "load \"Tout Donner X Selfie Pulla (Extended Version)\"",
+      "detail": "youtube:PtsnbY0Hgd4 dur=65s preload=true"
+    },
+    {
+      "id": 70,
+      "ts": 1798022223993,
+      "iso": "2026-12-23T10:37:03.993Z",
+      "tag": "PLAYER",
+      "message": "replace(primary) \"Tout Donner X Selfie Pulla (Extended Version)\"",
+      "detail": "youtube opus 125kbps hdr=true"
+    },
+    {
+      "id": 71,
+      "ts": 1798022224548,
+      "iso": "2026-12-23T10:37:04.548Z",
+      "tag": "RESOLVE",
+      "message": "CACHE HIT \"Ava Enna Enna Thedi Vantha Radhimaa Multimix\"",
+      "detail": "youtube opus 135kbps",
+      "data": {
+        "cacheHit": true,
+        "source": "youtube",
+        "bitrateKbps": 135
+      }
+    },
+    {
+      "id": 72,
+      "ts": 1798022225176,
+      "iso": "2026-12-23T10:37:05.176Z",
+      "tag": "INNERTUBE",
+      "message": "ANDROID_VR_1_65_10 OK cQr7CiRUsJU itag=140",
+      "detail": "mp4a.40.2 129kbps preferAac=true dur=239s"
+    },
+    {
+      "id": 73,
+      "ts": 1798022225177,
+      "iso": "2026-12-23T10:37:05.177Z",
+      "tag": "INNERTUBE",
+      "message": "MOBILE OK cQr7CiRUsJU itag=599",
+      "detail": "mp4a.40.5 31kbps preferAac=true dur=239s"
+    },
+    {
+      "id": 74,
+      "ts": 1798022225178,
+      "iso": "2026-12-23T10:37:05.178Z",
+      "tag": "INNERTUBE",
+      "message": "IOS OK cQr7CiRUsJU itag=140",
+      "detail": "mp4a.40.2 129kbps preferAac=true dur=239s"
+    },
+    {
+      "id": 75,
+      "ts": 1798022225178,
+      "iso": "2026-12-23T10:37:05.178Z",
+      "tag": "RESOLVE",
+      "message": "\"I fixed the Kalyani Shreya Ghoshal remix\" -> youtube (1439ms)",
+      "detail": "mp4a.40.2 129kbps preferAac=true dur=239s",
+      "data": {
+        "elapsedMs": 1439,
+        "cacheHit": false,
+        "source": "youtube",
+        "codec": "mp4a.40.2",
+        "bitrateKbps": 129
+      }
+    },
+    {
+      "id": 76,
+      "ts": 1798022225178,
+      "iso": "2026-12-23T10:37:05.178Z",
+      "tag": "SAAVN",
+      "message": "search \"Vignesh Nayagam I fixed the Kalyani Shreya Ghoshal remix\" -> 0 (1061ms)",
+      "data": {
+        "elapsedMs": 1061,
+        "count": 0
+      }
+    },
+    {
+      "id": 77,
+      "ts": 1798022225248,
+      "iso": "2026-12-23T10:37:05.248Z",
+      "tag": "INNERTUBE",
+      "message": "ANDROID_VR_1_65_10 OK H89qGpQo7NA itag=251",
+      "detail": "opus 130kbps preferAac=false dur=207s"
+    },
+    {
+      "id": 78,
+      "ts": 1798022225275,
+      "iso": "2026-12-23T10:37:05.275Z",
+      "tag": "INNERTUBE",
+      "message": "MOBILE OK H89qGpQo7NA itag=251",
+      "detail": "opus 130kbps preferAac=false dur=207s"
+    },
+    {
+      "id": 79,
+      "ts": 1798022225296,
+      "iso": "2026-12-23T10:37:05.296Z",
+      "tag": "SAAVN",
+      "message": "search \"Arivu Powerhouse (From \"Coolie\") (Tamil)\" -> 5 (390ms)",
+      "data": {
+        "elapsedMs": 390,
+        "count": 5
+      }
+    },
+    {
+      "id": 80,
+      "ts": 1798022225328,
+      "iso": "2026-12-23T10:37:05.328Z",
+      "tag": "INNERTUBE",
+      "message": "IOS OK H89qGpQo7NA itag=251",
+      "detail": "opus 130kbps preferAac=false dur=207s"
+    },
+    {
+      "id": 81,
+      "ts": 1798022228019,
+      "iso": "2026-12-23T10:37:08.019Z",
+      "tag": "ERROR",
+      "message": "ExoPlayer ERROR_CODE_IO_BAD_HTTP_STATUS \"Tout Donner X Selfie Pulla (Extended Version)\"",
+      "detail": "http=403 e02: Response code: 403",
+      "data": {
+        "errorCode": "ERROR_CODE_IO_BAD_HTTP_STATUS",
+        "httpStatus": 403
+      }
+    },
+    {
+      "id": 82,
+      "ts": 1798022228019,
+      "iso": "2026-12-23T10:37:08.019Z",
+      "tag": "FALLBACK",
+      "message": "ExoPlayer error on \"Tout Donner X Selfie Pulla (Extended Version)\" -> retry AAC",
+      "detail": "Source error"
+    },
+    {
+      "id": 83,
+      "ts": 1798022228373,
+      "iso": "2026-12-23T10:37:08.373Z",
+      "tag": "INNERTUBE",
+      "message": "IOS OK PtsnbY0Hgd4 itag=140",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=64s"
+    },
+    {
+      "id": 84,
+      "ts": 1798022228424,
+      "iso": "2026-12-23T10:37:08.424Z",
+      "tag": "INNERTUBE",
+      "message": "MOBILE OK PtsnbY0Hgd4 itag=599",
+      "detail": "mp4a.40.5 31kbps preferAac=true dur=64s"
+    },
+    {
+      "id": 85,
+      "ts": 1798022228453,
+      "iso": "2026-12-23T10:37:08.453Z",
+      "tag": "INNERTUBE",
+      "message": "ANDROID_VR_1_65_10 OK PtsnbY0Hgd4 itag=140",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=64s"
+    },
+    {
+      "id": 86,
+      "ts": 1798022228453,
+      "iso": "2026-12-23T10:37:08.453Z",
+      "tag": "RESOLVE",
+      "message": "\"Tout Donner X Selfie Pulla (Extended Version)\" -> youtube (434ms)",
+      "detail": "mp4a.40.2 130kbps preferAac=true dur=64s",
+      "data": {
+        "elapsedMs": 434,
+        "cacheHit": false,
+        "source": "youtube",
+        "codec": "mp4a.40.2",
+        "bitrateKbps": 130
+      }
+    },
+    {
+      "id": 87,
+      "ts": 1798022228502,
+      "iso": "2026-12-23T10:37:08.502Z",
+      "tag": "SAAVN",
+      "message": "search \"Dj Reyz Tout Donner X Selfie Pulla (Extended Version)\" -> 0 (122ms)",
+      "detail": "timeout/null",
+      "data": {
+        "elapsedMs": 122,
+        "count": 0
+      }
+    },
+    {
+      "id": 88,
+      "ts": 1798022229514,
+      "iso": "2026-12-23T10:37:09.514Z",
+      "tag": "TTFS",
+      "message": "\"Tout Donner X Selfie Pulla (Extended Version)\" started in 5532ms",
+      "detail": "src=youtube resolve=0ms buffer=5532ms",
+      "data": {
+        "ttfsMs": 5532,
+        "resolveMs": 0,
+        "bufferMs": 5532
+      }
+    }
+  ]
+}

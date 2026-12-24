@@ -1,0 +1,3104 @@
+import { BlurView } from 'expo-blur';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import { router, useSegments } from 'expo-router';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import {
+  ChevronDown,
+  ChevronRight,
+  FastForward,
+  Heart,
+  ListMusic,
+  MessageSquareQuote,
+  MoreVertical,
+  Music2,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+} from 'lucide-react-native';
+import React, {
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from 'react';
+import {
+  BackHandler,
+  Dimensions,
+  FlatList,
+  PanResponder,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+  type ListRenderItemInfo,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
+
+interface SimpleViewToken {
+  item: unknown;
+  index?: number | null;
+  isViewable: boolean;
+}
+import {
+  GestureDetector,
+  useExclusiveGestures,
+  usePanGesture,
+  useTapGesture,
+} from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  FadeInDown,
+  interpolate,
+  type SharedValue,
+  useAnimatedProps,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Circle, Path } from 'react-native-svg';
+import { scheduleOnRN } from 'react-native-worklets';
+
+import {
+  LikeBurstOverlay,
+  useBackdropRecession,
+  useLikeBurst,
+  YumaElasticSlider,
+  YumaPressable,
+  YumaArcLoader,
+  YumaRollingText,
+} from '@/components/yds';
+import { useAudio, useAudioProgress } from '@/contexts/AudioContext';
+import { useTheme } from '@/contexts/ThemeContext';
+import { useVideo } from '@/contexts/VideoContext';
+import { upscaleThumbnailUrl } from '@/services/api/utils';
+import { hexToRgba } from '@/theme/palette';
+import { FontFamily, Motion, Radius, Spacing } from '@/theme/tokens';
+import type { Track } from '@/types/music';
+
+import { LyricStoryCardModal } from './LyricStoryCardModal';
+import { PlayerQueueSheet } from './PlayerQueueSheet';
+import { clampNumber, formatTime, getQualityBadge, getSponsorCategoryLabel } from './utils';
+import { YumaKaraokeView } from './YumaKaraokeView';
+
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+const MINI_HEIGHT = 64;
+const MINI_ART_SIZE = 44;
+const MINI_RING_SIZE = 42;
+const MINI_RING_STROKE = 2.5;
+const MINI_RING_RADIUS = (MINI_RING_SIZE - MINI_RING_STROKE) / 2;
+const MINI_RING_CIRCUMFERENCE = 2 * Math.PI * MINI_RING_RADIUS;
+
+type OverlayTab = 'none' | 'lyrics' | 'queue';
+
+interface CarouselEntry {
+  track: Track;
+  key: string;
+}
+
+// ---------------------------------------------------------------------------
+// Optional muted looping Canvas video layer (expo-video)
+// ---------------------------------------------------------------------------
+
+function CanvasVideoLayer({ url, dimOpacity = 0.42 }: { url: string; dimOpacity?: number }) {
+  const player = useVideoPlayer(url, (p) => {
+    p.loop = true;
+    p.muted = true;
+    p.play();
+  });
+
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <VideoView
+        player={player}
+        nativeControls={false}
+        contentFit="cover"
+        style={StyleSheet.absoluteFill}
+      />
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: `rgba(8, 8, 12, ${dimOpacity})` },
+        ]}
+      />
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Ambient blurred artwork backdrop (exact match to yumi player reference.mp4 01:53–02:30)
+// Replaces sharp unblurred circle Views with real full-bleed blurred album art + smooth scrim.
+// ---------------------------------------------------------------------------
+
+const AmbientBackdrop = React.memo(function AmbientBackdrop({
+  artworkUrl,
+  canvasUrl,
+  isLyricsOpen = false,
+  isExpanded = false,
+}: {
+  isPlaying?: boolean;
+  artworkUrl?: string | null;
+  canvasUrl: string | null;
+  isLyricsOpen?: boolean;
+  isExpanded?: boolean;
+}) {
+  const { palette, appearance } = useTheme();
+  // Heavily blurred backdrop looks identical at 240px while using ~6x less GPU RAM/decode time.
+  const blurArt = artworkUrl ? upscaleThumbnailUrl(artworkUrl, 240) ?? artworkUrl : null;
+
+  return (
+    <View
+      pointerEvents="none"
+      renderToHardwareTextureAndroid={isExpanded}
+      style={StyleSheet.absoluteFill}
+    >
+      <LinearGradient
+        colors={[
+          palette.gradientStops[0],
+          palette.gradientStops[1],
+          palette.gradientStops[2],
+        ]}
+        locations={[0, 0.55, 1]}
+        style={StyleSheet.absoluteFill}
+      />
+
+      {blurArt ? (
+        <Image
+          source={{ uri: blurArt }}
+          cachePolicy="memory-disk"
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          blurRadius={Platform.OS === 'android' ? (isLyricsOpen ? 46 : 34) : isLyricsOpen ? 72 : 54}
+          transition={0}
+        />
+      ) : null}
+
+      {canvasUrl && appearance.canvasEnabled && Platform.OS !== 'web' && !isLyricsOpen ? (
+        <CanvasVideoLayer url={canvasUrl} dimOpacity={palette.isDark ? 0.5 : 0.32} />
+      ) : null}
+
+      <LinearGradient
+        colors={[
+          hexToRgba('#0A0A0C', isLyricsOpen ? 0.62 : 0.42),
+          hexToRgba('#0A0A0C', isLyricsOpen ? 0.58 : 0.32),
+          hexToRgba('#08080A', isLyricsOpen ? 0.84 : 0.78),
+        ]}
+        locations={[0, 0.48, 1]}
+        style={StyleSheet.absoluteFill}
+      />
+    </View>
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Mini-Player Play/Pause button with animated SVG circular progress ring
+// ---------------------------------------------------------------------------
+
+function MiniProgressPlayButton({
+  isPlaying,
+  isBusy,
+  active,
+  onPress,
+}: {
+  isPlaying: boolean;
+  isBusy: boolean;
+  active: boolean;
+  onPress: () => void;
+}) {
+  const { palette } = useTheme();
+  const { progressRatio } = useAudioProgress();
+  const ratioSV = useSharedValue(safeUnitRatio(progressRatio));
+
+  useEffect(() => {
+    if (!active) {
+      cancelAnimation(ratioSV);
+      return;
+    }
+    const safeRatio = safeUnitRatio(progressRatio);
+    ratioSV.value = withTiming(safeRatio, {
+      duration: 240,
+      easing: Easing.linear,
+    });
+  }, [active, progressRatio, ratioSV]);
+
+  const ringProps = useAnimatedProps(() => ({
+    strokeDashoffset: MINI_RING_CIRCUMFERENCE * (1 - ratioSV.value),
+  }));
+
+  return (
+    <YumaPressable
+      onPress={onPress}
+      style={styles.miniPlayWrap}
+      accessibilityRole="button"
+      accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+    >
+      <Svg
+        width={MINI_RING_SIZE}
+        height={MINI_RING_SIZE}
+        style={styles.miniRingSvg}
+      >
+        <Circle
+          cx={MINI_RING_SIZE / 2}
+          cy={MINI_RING_SIZE / 2}
+          r={MINI_RING_RADIUS}
+          stroke={hexToRgba(palette.onSurface, 0.16)}
+          strokeWidth={MINI_RING_STROKE}
+          fill="none"
+        />
+        <AnimatedCircle
+          cx={MINI_RING_SIZE / 2}
+          cy={MINI_RING_SIZE / 2}
+          r={MINI_RING_RADIUS}
+          stroke={palette.primary}
+          strokeWidth={MINI_RING_STROKE}
+          strokeLinecap="round"
+          strokeDasharray={`${MINI_RING_CIRCUMFERENCE} ${MINI_RING_CIRCUMFERENCE}`}
+          animatedProps={ringProps}
+          transform={`rotate(-90 ${MINI_RING_SIZE / 2} ${MINI_RING_SIZE / 2})`}
+          fill="none"
+        />
+      </Svg>
+
+      <View
+        style={[
+          styles.miniPlayCore,
+          { backgroundColor: hexToRgba(palette.primary, 0.18) },
+        ]}
+      >
+        {isBusy ? (
+          <YumaArcLoader size="sm" color={palette.primary} />
+        ) : isPlaying ? (
+          <Pause size={16} color={palette.onSurface} fill={palette.onSurface} />
+        ) : (
+          <Play
+            size={16}
+            color={palette.onSurface}
+            fill={palette.onSurface}
+            style={{ marginLeft: 2 }}
+          />
+        )}
+      </View>
+    </YumaPressable>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Isolated Scrubber Section (elastic + stardust / squiggly / hairline)
+// ---------------------------------------------------------------------------
+
+function buildSquigglyPath(width: number, yCenter: number, phase: number): string {
+  if (width <= 2) return '';
+  const step = 4;
+  const amp = 4.2;
+  const freq = 0.22;
+  const pts: string[] = [];
+  for (let x = 0; x <= width; x += step) {
+    const y = yCenter + Math.sin(x * freq + phase) * amp;
+    pts.push(x === 0 ? `M ${x} ${y.toFixed(1)}` : `L ${x} ${y.toFixed(1)}`);
+  }
+  return pts.join(' ');
+}
+
+// ---------------------------------------------------------------------------
+// YumaPlayer Stardust Progress Bar (exact match to screenshot — no thumb ball)
+// ---------------------------------------------------------------------------
+
+interface StardustSpec {
+  rx: number; // 0..1 relative along filled bar
+  ry: number; // 0..1 vertically
+  size: number;
+  alpha: number;
+  phase: number;
+}
+
+const STARDUST_SPECS: StardustSpec[] = Array.from({ length: 14 }, (_, i) => {
+  const s1 = Math.sin((i + 1) * 12.9898) * 43758.5453;
+  const s2 = Math.sin((i + 1) * 78.233) * 43758.5453;
+  const r1 = s1 - Math.floor(s1);
+  const r2 = s2 - Math.floor(s2);
+  return {
+    rx: 0.04 + r1 * 0.92,
+    ry: 0.15 + r2 * 0.7,
+    size: 1.8 + (i % 3) * 0.9,
+    alpha: 0.45 + (i % 4) * 0.14,
+    phase: i * 0.7,
+  };
+});
+
+function StardustDot({
+  spec,
+  clock,
+  color,
+}: {
+  spec: StardustSpec;
+  clock: SharedValue<number>;
+  color: string;
+}) {
+  const style = useAnimatedStyle(() => {
+    const twinkle = 0.55 + 0.45 * Math.sin(clock.value * Math.PI * 2 + spec.phase);
+    return {
+      opacity: spec.alpha * twinkle,
+      transform: [{ scale: 0.78 + twinkle * 0.35 }],
+    };
+  });
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute',
+          left: `${Math.round(spec.rx * 100)}%`,
+          top: spec.ry * 7 - spec.size / 2,
+          width: spec.size,
+          height: spec.size,
+          borderRadius: spec.size / 2,
+          backgroundColor: color,
+        },
+        style,
+      ]}
+    />
+  );
+}
+
+function safeUnitRatio(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(1, Math.max(0, value));
+}
+
+function PlayerScrubberSection({
+  isExpanded,
+  trackId,
+  trackDurationSec,
+}: {
+  isExpanded: boolean;
+  trackId: string;
+  trackDurationSec: number;
+}) {
+  const { palette, appearance, haptics } = useTheme();
+  const { isPlaying, seekTo } = useAudio();
+  const { positionSec, durationSec } = useAudioProgress();
+
+  const [dragSec, setDragSec] = useState<number | null>(null);
+  const [pendingSeekSec, setPendingSeekSec] = useState<number | null>(null);
+  const [barWidth, setBarWidth] = useState(0);
+
+  const trackRef = useRef<ComponentRef<typeof View>>(null);
+  const trackMetricsRef = useRef<{ x: number; width: number }>({ x: 0, width: 0 });
+  const isDraggingRef = useRef(false);
+  const lastDragSecRef = useRef(0);
+  const pendingSeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTrackIdRef = useRef(trackId);
+
+  const effectiveDuration =
+    Number.isFinite(durationSec) && durationSec > 0
+      ? durationSec
+      : Number.isFinite(trackDurationSec) && trackDurationSec > 0
+        ? trackDurationSec
+        : 0;
+  const safeDuration = Math.max(1, effectiveDuration);
+  const safePosition = Number.isFinite(positionSec) ? Math.max(0, positionSec) : 0;
+
+  const shownSec =
+    dragSec !== null
+      ? dragSec
+      : pendingSeekSec !== null
+        ? pendingSeekSec
+        : safePosition;
+  const ratio = effectiveDuration > 0 ? safeUnitRatio(shownSec / safeDuration) : 0;
+
+  const barWidthSV = useSharedValue(0);
+  const durationSV = useSharedValue(safeDuration);
+  const effectiveDurationSV = useSharedValue(effectiveDuration);
+  const ratioSV = useSharedValue(ratio);
+  const clockSV = useSharedValue(0);
+
+  const clearPendingSeek = useCallback(() => {
+    if (pendingSeekTimerRef.current) {
+      clearTimeout(pendingSeekTimerRef.current);
+      pendingSeekTimerRef.current = null;
+    }
+    setPendingSeekSec(null);
+  }, []);
+
+  useEffect(() => () => {
+    if (pendingSeekTimerRef.current) {
+      clearTimeout(pendingSeekTimerRef.current);
+      pendingSeekTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    durationSV.value = safeDuration;
+    effectiveDurationSV.value = effectiveDuration;
+  }, [durationSV, effectiveDuration, effectiveDurationSV, safeDuration]);
+
+  // Reset scrubbing/pending seek immediately when track changes so progress never sticks.
+  useEffect(() => {
+    if (lastTrackIdRef.current !== trackId) {
+      lastTrackIdRef.current = trackId;
+      isDraggingRef.current = false;
+      setDragSec(null);
+      clearPendingSeek();
+      cancelAnimation(ratioSV);
+      ratioSV.value = 0;
+    }
+  }, [clearPendingSeek, ratioSV, trackId]);
+
+  // Clear pending seek once native player catches up to the requested position.
+  useEffect(() => {
+    if (pendingSeekSec === null) return;
+    if (Math.abs(safePosition - pendingSeekSec) < 1.25) {
+      clearPendingSeek();
+    }
+  }, [clearPendingSeek, pendingSeekSec, safePosition]);
+
+  // Keep playhead in sync with live audio progress; skip animated updates while collapsed.
+  const wasExpandedRef = useRef(isExpanded);
+  useEffect(() => {
+    const justExpanded = isExpanded && !wasExpandedRef.current;
+    wasExpandedRef.current = isExpanded;
+    if (!isExpanded) {
+      cancelAnimation(ratioSV);
+      ratioSV.value = ratio;
+      return;
+    }
+    if (isDraggingRef.current || dragSec !== null) {
+      cancelAnimation(ratioSV);
+      ratioSV.value = ratio;
+      return;
+    }
+    if (justExpanded || appearance.reduceMotion || ratio < ratioSV.value - 0.15) {
+      cancelAnimation(ratioSV);
+      ratioSV.value = ratio;
+      return;
+    }
+    ratioSV.value = withTiming(ratio, { duration: 220, easing: Easing.linear });
+  }, [appearance.reduceMotion, dragSec, isExpanded, ratio, ratioSV]);
+
+  // Only shimmer stardust when the full player is open and playing.
+  useEffect(() => {
+    if (!isExpanded || !isPlaying || appearance.reduceMotion) {
+      cancelAnimation(clockSV);
+      return;
+    }
+    clockSV.value = withRepeat(
+      withTiming(1, { duration: 2800, easing: Easing.linear }),
+      -1,
+      false
+    );
+    return () => cancelAnimation(clockSV);
+  }, [appearance.reduceMotion, clockSV, isExpanded, isPlaying]);
+
+  const measureTrack = useCallback(() => {
+    trackRef.current?.measureInWindow((x, _y, width) => {
+      if (Number.isFinite(width) && width > 0) {
+        trackMetricsRef.current = { x: Number.isFinite(x) ? x : 0, width };
+        barWidthSV.value = width;
+        setBarWidth((prev) => (Math.abs(prev - width) > 0.5 ? width : prev));
+      }
+    });
+  }, [barWidthSV]);
+
+  const handleLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const w = e.nativeEvent.layout.width;
+      if (Number.isFinite(w) && w > 0) {
+        trackMetricsRef.current = { ...trackMetricsRef.current, width: w };
+        setBarWidth((prev) => (Math.abs(prev - w) > 0.5 ? w : prev));
+        barWidthSV.value = w;
+        measureTrack();
+      }
+    },
+    [barWidthSV, measureTrack]
+  );
+
+  useEffect(() => {
+    if (isExpanded) {
+      const id = setTimeout(measureTrack, 60);
+      return () => clearTimeout(id);
+    }
+    return undefined;
+  }, [isExpanded, measureTrack]);
+
+  const seekToRef = useRef(seekTo);
+  seekToRef.current = seekTo;
+  const hapticsRef = useRef(haptics);
+  hapticsRef.current = haptics;
+  const effectiveDurationRef = useRef(effectiveDuration);
+  effectiveDurationRef.current = effectiveDuration;
+
+  const computeFractionFromPageX = useCallback((pageX: number, fallbackLocationX: number) => {
+    const { x, width } = trackMetricsRef.current;
+    if (width > 0 && Number.isFinite(pageX) && x >= 0) {
+      return safeUnitRatio((pageX - x) / width);
+    }
+    const fallbackW = barWidthSV.value;
+    if (fallbackW > 0 && Number.isFinite(fallbackLocationX)) {
+      return safeUnitRatio(fallbackLocationX / fallbackW);
+    }
+    return 0;
+  }, [barWidthSV]);
+
+  const commitSeek = useCallback(
+    (targetSec: number) => {
+      isDraggingRef.current = false;
+      setDragSec(null);
+      if (effectiveDurationRef.current <= 0) return;
+      const clamped = clampNumber(targetSec, 0, effectiveDurationRef.current);
+      setPendingSeekSec(clamped);
+      if (pendingSeekTimerRef.current) clearTimeout(pendingSeekTimerRef.current);
+      pendingSeekTimerRef.current = setTimeout(() => {
+        pendingSeekTimerRef.current = null;
+        setPendingSeekSec(null);
+      }, 950);
+      hapticsRef.current.segmentTick();
+      seekToRef.current(clamped);
+    },
+    []
+  );
+
+  // Self-contained PanResponder (no RNGH vs parent PanResponder conflict on Android):
+  // claims touches immediately, blocks parent stagePanResponder from stealing scrubs,
+  // and ALWAYS clears drag state on release AND terminate so progress can never freeze.
+  const scrubPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderTerminationRequest: () => false,
+        onShouldBlockNativeResponder: () => true,
+        onPanResponderGrant: (evt) => {
+          measureTrack();
+          isDraggingRef.current = true;
+          clearPendingSeek();
+          const frac = computeFractionFromPageX(
+            evt.nativeEvent.pageX,
+            evt.nativeEvent.locationX
+          );
+          const sec = frac * Math.max(0, effectiveDurationRef.current);
+          lastDragSecRef.current = sec;
+          cancelAnimation(ratioSV);
+          ratioSV.value = frac;
+          setDragSec(sec);
+        },
+        onPanResponderMove: (evt) => {
+          if (!isDraggingRef.current) return;
+          const frac = computeFractionFromPageX(
+            evt.nativeEvent.pageX,
+            evt.nativeEvent.locationX
+          );
+          const sec = frac * Math.max(0, effectiveDurationRef.current);
+          lastDragSecRef.current = sec;
+          ratioSV.value = frac;
+          setDragSec(sec);
+        },
+        onPanResponderRelease: (evt) => {
+          const frac = computeFractionFromPageX(
+            evt.nativeEvent.pageX,
+            evt.nativeEvent.locationX
+          );
+          const sec = frac * Math.max(0, effectiveDurationRef.current);
+          ratioSV.value = frac;
+          commitSeek(sec);
+        },
+        onPanResponderTerminate: () => {
+          if (!isDraggingRef.current) return;
+          isDraggingRef.current = false;
+          setDragSec(null);
+        },
+      }),
+    [clearPendingSeek, commitSeek, computeFractionFromPageX, measureTrack, ratioSV]
+  );
+
+  // Pure GPU transform reveal (zero Fabric/Yoga percentage-width layout freezes)
+  // while keeping stardust dots crisp & circular and the glow tip pinned to the playhead.
+  const fillStyle = useAnimatedStyle(() => {
+    const w = barWidthSV.value;
+    const clamped = Math.max(0, Math.min(1, ratioSV.value));
+    if (w <= 0) {
+      return { opacity: 0, transform: [{ translateX: 0 }] };
+    }
+    return {
+      opacity: clamped > 0.002 ? 1 : 0,
+      transform: [{ translateX: -(1 - clamped) * w }],
+    };
+  });
+
+  const sparkColor = palette.isDark ? '#FFFFFF' : palette.primary;
+
+  return (
+    <View style={styles.scrubberWrap}>
+      <View
+        ref={trackRef}
+        style={styles.customScrubber}
+        onLayout={handleLayout}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel="Playback position"
+        accessibilityValue={{
+          min: 0,
+          max: Math.round(effectiveDuration),
+          now: Math.round(shownSec),
+        }}
+        {...scrubPanResponder.panHandlers}
+      >
+        <View
+          pointerEvents="none"
+          style={[
+            styles.yumaTrackBg,
+            { backgroundColor: hexToRgba(palette.onSurface, 0.2) },
+          ]}
+        >
+          <Animated.View
+            style={[
+              styles.yumaTrackFill,
+              {
+                width: barWidth > 0 ? barWidth : '100%',
+                backgroundColor: hexToRgba(palette.primary, 0.52),
+              },
+              fillStyle,
+            ]}
+          >
+            {barWidth > 0
+              ? STARDUST_SPECS.map((spec, idx) => (
+                  <StardustDot key={idx} spec={spec} clock={clockSV} color={sparkColor} />
+                ))
+              : null}
+            <View
+              style={[
+                styles.yumaGlowTip,
+                { backgroundColor: '#FFFFFF' },
+              ]}
+            />
+          </Animated.View>
+        </View>
+      </View>
+
+      <View style={styles.timersRow}>
+        <YumaRollingText
+          text={formatTime(shownSec)}
+          style={[styles.timerText, { color: hexToRgba(palette.onSurface, 0.72) }]}
+        />
+        <Text
+          style={[
+            styles.timerText,
+            styles.tabular,
+            { color: hexToRgba(palette.onSurface, 0.72) },
+          ]}
+        >
+          {formatTime(effectiveDuration)}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Single-Line Inline Lyrics Strip (sits right ABOVE Song Title, matching YumaPlayer)
+// ---------------------------------------------------------------------------
+
+function InlineLyricsStrip({ onPress }: { onPress: () => void }) {
+  const { palette, appearance } = useTheme();
+  const { currentLyrics } = useAudio();
+  const { positionSec } = useAudioProgress();
+
+  const activeEntry = useMemo(() => {
+    const lines = currentLyrics?.lines ?? [];
+    if (lines.length === 0) return null;
+    if (!currentLyrics?.synced) {
+      const first = lines.find((l) => l.text.trim().length > 0);
+      return first ? { key: `plain:${first.text}`, text: first.text.trim() } : null;
+    }
+    const offsetMs = currentLyrics.offsetMs ?? appearance.lyricsOffsetMs ?? 0;
+    const ms = positionSec * 1000 + offsetMs;
+    let idx = 0;
+    for (let i = 0; i < lines.length; i += 1) {
+      if (ms >= lines[i].timeMs) idx = i;
+      else break;
+    }
+    const line = lines[idx];
+    const text = line?.text?.trim();
+    if (!text) return null;
+    return { key: `${line.timeMs}:${text}`, text };
+  }, [appearance.lyricsOffsetMs, currentLyrics, positionSec]);
+
+  if (!activeEntry) return null;
+
+  return (
+    <YumaPressable
+      onPress={onPress}
+      style={styles.inlineLyricsRow}
+      accessibilityRole="button"
+      accessibilityLabel="Open full lyrics"
+    >
+      <View style={styles.inlineLyricClip}>
+        <Animated.Text
+          key={activeEntry.key}
+          entering={
+            appearance.reduceMotion
+              ? undefined
+              : FadeInDown.duration(220).easing(Easing.out(Easing.cubic))
+          }
+          numberOfLines={1}
+          style={[styles.inlineLyricSingle, { color: palette.onSurface }]}
+        >
+          {activeEntry.text}
+        </Animated.Text>
+      </View>
+      <ChevronRight
+        size={18}
+        color={hexToRgba(palette.onSurface, 0.65)}
+        style={{ flexShrink: 0 }}
+      />
+    </YumaPressable>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Seamless Looping Marquee Song Title (matches YumaPlayer basicMarquee)
+// ---------------------------------------------------------------------------
+
+const MARQUEE_GAP = 48;
+const MARQUEE_SPEED_PX_PER_SEC = 38;
+const MARQUEE_INITIAL_DELAY_MS = 1400;
+
+function SongTitleText({ text, color }: { text: string; color: string }) {
+  const { appearance } = useTheme();
+  const [boxWidth, setBoxWidth] = useState(0);
+  const [textWidth, setTextWidth] = useState(0);
+  const shiftX = useSharedValue(0);
+
+  const shouldScroll = textWidth > boxWidth + 4 && boxWidth > 0 && !appearance.reduceMotion;
+
+  useEffect(() => {
+    cancelAnimation(shiftX);
+    shiftX.value = 0;
+    if (!shouldScroll) return;
+
+    const distance = textWidth + MARQUEE_GAP;
+    const duration = Math.max(3000, Math.round((distance / MARQUEE_SPEED_PX_PER_SEC) * 1000));
+
+    shiftX.value = withRepeat(
+      withSequence(
+        withDelay(MARQUEE_INITIAL_DELAY_MS, withTiming(0, { duration: 0 })),
+        withTiming(-distance, { duration, easing: Easing.linear }),
+        withTiming(0, { duration: 0 })
+      ),
+      -1,
+      false
+    );
+
+    return () => cancelAnimation(shiftX);
+  }, [shouldScroll, shiftX, text, textWidth]);
+
+  const trackStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: shiftX.value }],
+  }));
+
+  return (
+    <View
+      style={styles.marqueeBox}
+      onLayout={(e) => setBoxWidth(e.nativeEvent.layout.width)}
+    >
+      {/* Hidden unconstrained copy to measure the true single-line text width */}
+      <ScrollView
+        horizontal
+        scrollEnabled={false}
+        showsHorizontalScrollIndicator={false}
+        pointerEvents="none"
+        style={styles.marqueeMeasureHost}
+      >
+        <Text
+          numberOfLines={1}
+          onLayout={(e) => {
+            const measured = Math.ceil(e.nativeEvent.layout.width);
+            if (measured > 0 && Math.abs(measured - textWidth) > 1) {
+              setTextWidth(measured);
+            }
+          }}
+          style={[styles.songTitle, { color: 'transparent' }]}
+        >
+          {text}
+        </Text>
+      </ScrollView>
+
+      {shouldScroll ? (
+        <Animated.View style={[styles.marqueeTrack, trackStyle]}>
+          <Text
+            numberOfLines={1}
+            style={[styles.songTitle, { color, width: textWidth }]}
+          >
+            {text}
+          </Text>
+          <View style={{ width: MARQUEE_GAP }} />
+          <Text
+            numberOfLines={1}
+            style={[styles.songTitle, { color, width: textWidth }]}
+          >
+            {text}
+          </Text>
+        </Animated.View>
+      ) : (
+        <Text numberOfLines={1} style={[styles.songTitle, { color }]}>
+          {text}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+interface ArtworkSlideProps {
+  item: Track;
+  windowWidth: number;
+  artworkSize: number;
+  surfaceColor: string;
+  placeholderColor: string;
+  artBreathStyle: ReturnType<typeof useAnimatedStyle>;
+  showLikeBurst: boolean;
+  likeBurstTriggerKey: number;
+  onSingleTap: () => void;
+  onDoubleTap: () => void;
+}
+
+const ArtworkSlide = React.memo(function ArtworkSlide({
+  item,
+  windowWidth,
+  artworkSize,
+  surfaceColor,
+  placeholderColor,
+  artBreathStyle,
+  showLikeBurst,
+  likeBurstTriggerKey,
+  onSingleTap,
+  onDoubleTap,
+}: ArtworkSlideProps) {
+  const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => {
+    setImageFailed(false);
+  }, [item.id, item.thumbnailUrl]);
+
+  const artTap = useTapGesture({
+    numberOfTaps: 1,
+    onActivate: () => {
+      'worklet';
+      scheduleOnRN(onSingleTap);
+    },
+  });
+
+  const artDoubleTap = useTapGesture({
+    numberOfTaps: 2,
+    onActivate: () => {
+      'worklet';
+      scheduleOnRN(onDoubleTap);
+    },
+  });
+
+  const artComposedTap = useExclusiveGestures(artDoubleTap, artTap);
+
+  return (
+    <View style={[styles.artSlide, { width: windowWidth }]}>
+      <GestureDetector gesture={artComposedTap}>
+        <Animated.View
+          style={[
+            styles.artFrame,
+            {
+              width: artworkSize,
+              height: artworkSize,
+              borderRadius: Radius.sheetList,
+              backgroundColor: surfaceColor,
+            },
+            artBreathStyle,
+          ]}
+        >
+          {item.thumbnailUrl && !imageFailed ? (
+            <Image
+              source={{ uri: upscaleThumbnailUrl(item.thumbnailUrl, 1200) ?? item.thumbnailUrl }}
+              recyclingKey={item.id}
+              cachePolicy="memory-disk"
+              style={styles.artImage}
+              contentFit="cover"
+              transition={Platform.OS === 'android' ? 0 : 220}
+              onError={() => setImageFailed(true)}
+            />
+          ) : (
+            <View style={styles.artPlaceholder}>
+              <Music2 size={64} color={placeholderColor} />
+            </View>
+          )}
+          {showLikeBurst ? (
+            <LikeBurstOverlay triggerKey={likeBurstTriggerKey} />
+          ) : null}
+        </Animated.View>
+      </GestureDetector>
+    </View>
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Play/Pause Animated Buffering Arc Ring (video 02:43, 03:02, 03:05)
+// ---------------------------------------------------------------------------
+
+function BufferingArcRing({ color }: { color: string }) {
+  const rot = useSharedValue(0);
+  useEffect(() => {
+    rot.value = withRepeat(
+      withTiming(360, { duration: 880, easing: Easing.linear }),
+      -1,
+      false
+    );
+    return () => cancelAnimation(rot);
+  }, [rot]);
+
+  const style = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rot.value}deg` }],
+  }));
+
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }, style]}>
+      <Svg width={68} height={68}>
+        <Circle
+          cx={34}
+          cy={34}
+          r={29}
+          stroke={color}
+          strokeWidth={3}
+          strokeLinecap="round"
+          strokeDasharray="68 120"
+          fill="none"
+        />
+      </Svg>
+    </Animated.View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// UnifiedPlayerSheet
+// ---------------------------------------------------------------------------
+
+/**
+ * Signature YumaPlayer YDS 2.2 Unified Mini-Player + Full Player Overlay.
+ * Driven by a single Reanimated shared value (`progress: 0 -> 1`) wired to
+ * `useBackdropRecession()` so the underlying shell smoothly scales to `0.92`
+ * with `28dp` corner radius and dark scrim.
+ */
+export function UnifiedPlayerSheet() {
+  const { palette, appearance, isDark, haptics } = useTheme();
+  const segments = useSegments();
+  const isOnTabs = segments[0] === '(tabs)' || (segments.length as number) === 0;
+  const hideMiniOnRoute = segments[0] === 'video' || segments[0] === 'login';
+  const insets = useSafeAreaInsets();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { progress, setOpen } = useBackdropRecession();
+
+  const {
+    currentTrack,
+    queue,
+    currentIndex,
+    isPlaying,
+    isBuffering,
+    isLoadingStream,
+    shuffle,
+    repeatMode,
+    queueTitle,
+    activeSponsorSkip,
+    currentCanvas,
+    activeStreamSource,
+    activeStreamCodec,
+    activeStreamBitrateKbps,
+    deviceName,
+    playQueueList,
+    clearQueue,
+    startRadio,
+    togglePlayPause,
+    skipNext,
+    skipPrevious,
+    setShuffle,
+    cycleRepeatMode,
+    toggleLikeCurrent,
+    undoSponsorSkip,
+    openTrackActions,
+  } = useAudio();
+  const { switchAudioToVideo } = useVideo();
+
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [overlayTab, setOverlayTab] = useState<OverlayTab>('none');
+  const [cinemaMode, setCinemaMode] = useState(false);
+  const [shareCardOpen, setShareCardOpen] = useState(false);
+
+  const likeBurst = useLikeBurst();
+  const carouselRef = useRef<FlatList<CarouselEntry>>(null);
+  const isUserDraggingCarouselRef = useRef(false);
+  const carouselDragResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
+  const currentIndexRef = useRef(currentIndex);
+  currentIndexRef.current = currentIndex;
+  const queueTitleRef = useRef(queueTitle);
+  queueTitleRef.current = queueTitle;
+  const currentTrackIdRef = useRef(currentTrack?.id ?? null);
+  currentTrackIdRef.current = currentTrack?.id ?? null;
+  const isDismissingRef = useRef(false);
+  const miniStartXRef = useRef(0);
+  const miniStartProgressRef = useRef(0);
+  const collapseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const expandRafRef = useRef<number | null>(null);
+  const prevQueueLenRef = useRef(queue.length);
+  const prevCarouselIndexRef = useRef(currentIndex);
+  const prevCarouselExpandedRef = useRef(isExpanded);
+  const dragStartProgressSV = useSharedValue(0);
+  const miniSwipeX = useSharedValue(0);
+  const spinDeg = useSharedValue(0);
+  const artScale = useSharedValue(1);
+  const sponsorOpacity = useSharedValue(0);
+  const cinemaProgress = useSharedValue(0);
+  // Smooth YumaPlayer 02:44–02:53 interactive Queue drawer progress (0 = Player, 1 = Queue open)
+  const queueProgress = useSharedValue(0);
+  const queueDragStartRef = useRef(0);
+  const [queueMounted, setQueueMounted] = useState(false);
+
+  // Track the full physical screen height (including Android edge-to-edge system bars).
+  // `useWindowDimensions().height` can exclude the nav bar on Android, which caused the
+  // collapsed full-screen player to stop short of the screen bottom and peek below the nav bar.
+  const [physicalScreenHeight, setPhysicalScreenHeight] = useState(
+    () => Math.max(windowHeight, Dimensions.get('screen').height)
+  );
+  useEffect(() => {
+    setPhysicalScreenHeight(Math.max(windowHeight, Dimensions.get('screen').height));
+    const sub = Dimensions.addEventListener(
+      'change',
+      ({ screen, window }: { screen: { height: number }; window: { height: number } }) => {
+        setPhysicalScreenHeight(Math.max(screen.height, window.height));
+      }
+    );
+    return () => sub.remove();
+  }, [windowHeight]);
+
+  const offscreenY = Math.max(640, physicalScreenHeight) + Math.max(insets.bottom, 24) + 120;
+  const heightSV = useSharedValue(offscreenY);
+  useEffect(() => {
+    heightSV.value = offscreenY;
+  }, [heightSV, offscreenY]);
+
+  const clearCollapseTimer = useCallback(() => {
+    if (collapseTimerRef.current) {
+      clearTimeout(collapseTimerRef.current);
+      collapseTimerRef.current = null;
+    }
+    if (expandRafRef.current !== null) {
+      cancelAnimationFrame(expandRafRef.current);
+      expandRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearCollapseTimer, [clearCollapseTimer]);
+
+  // Artwork spin for Mini-Player
+  useEffect(() => {
+    if (!isPlaying || appearance.reduceMotion || isExpanded) {
+      cancelAnimation(spinDeg);
+      return;
+    }
+    spinDeg.value = withRepeat(
+      withTiming(360, { duration: 14000, easing: Easing.linear }),
+      -1,
+      false
+    );
+    return () => cancelAnimation(spinDeg);
+  }, [appearance.reduceMotion, isExpanded, isPlaying, spinDeg]);
+
+  // Subtle breathing scale on Full Player album art
+  useEffect(() => {
+    if (appearance.reduceMotion) {
+      artScale.value = 1;
+      return;
+    }
+    artScale.value = withSpring(isPlaying ? 1 : 0.93, Motion.morphSpring);
+  }, [appearance.reduceMotion, artScale, isPlaying]);
+
+  // SponsorBlock skip pill visibility
+  useEffect(() => {
+    sponsorOpacity.value = withTiming(activeSponsorSkip ? 1 : 0, { duration: 220 });
+  }, [activeSponsorSkip, sponsorOpacity]);
+
+  // Cinema clean mode chrome fade
+  useEffect(() => {
+    cinemaProgress.value = withTiming(cinemaMode ? 1 : 0, { duration: 260 });
+  }, [cinemaMode, cinemaProgress]);
+
+  useEffect(() => {
+    return () => {
+      if (carouselDragResetTimerRef.current) {
+        clearTimeout(carouselDragResetTimerRef.current);
+        carouselDragResetTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const syncCarouselOffset = useCallback(
+    (index: number, width: number, animated: boolean) => {
+      if (isUserDraggingCarouselRef.current) return;
+      if (!carouselRef.current || index < 0 || width <= 0) return;
+      try {
+        carouselRef.current.scrollToOffset({
+          offset: index * width,
+          animated,
+        });
+      } catch {
+        // Ignore if FlatList not measured yet
+      }
+    },
+    []
+  );
+
+  // Keep carousel synced when track index / queue / width changes externally.
+  // - Never animate when expanding from collapsed -> expanded (eliminates competing scroll during sheet spring).
+  // - Snap (animated: false) when queue length changes, when collapsed, or when jumping > 1 track.
+  // - Programmatic scrollToOffset MUST NOT trigger playQueueList (guarded by isUserDraggingCarouselRef).
+  useEffect(() => {
+    const queueLenChanged = prevQueueLenRef.current !== queue.length;
+    const expandedChanged = prevCarouselExpandedRef.current !== isExpanded;
+    const indexDelta = Math.abs(currentIndex - prevCarouselIndexRef.current);
+    prevQueueLenRef.current = queue.length;
+    prevCarouselIndexRef.current = currentIndex;
+    prevCarouselExpandedRef.current = isExpanded;
+
+    if (currentIndex < 0 || currentIndex >= queue.length) return;
+    if (expandedChanged && isExpanded && indexDelta === 0 && !queueLenChanged) {
+      return;
+    }
+
+    // Snap immediately on external track/queue changes so the previous cover never lingers
+    // under the new song title during Next/Previous button presses (swipe drag animation is untouched).
+    syncCarouselOffset(currentIndex, windowWidth, false);
+  }, [currentIndex, currentTrack?.id, isExpanded, queue.length, syncCarouselOffset, windowWidth]);
+
+  const handleCarouselLayout = useCallback(() => {
+    const idx = currentIndexRef.current;
+    const len = queueRef.current.length;
+    if (idx >= 0 && idx < len) {
+      syncCarouselOffset(idx, windowWidthRef.current, false);
+    }
+  }, [syncCarouselOffset]);
+
+  const handleCarouselContentSizeChange = useCallback(() => {
+    const idx = currentIndexRef.current;
+    const len = queueRef.current.length;
+    if (idx >= 0 && idx < len) {
+      syncCarouselOffset(idx, windowWidthRef.current, false);
+    }
+  }, [syncCarouselOffset]);
+
+  const finalizeCollapseState = useCallback(() => {
+    clearCollapseTimer();
+    setOverlayTab('none');
+    setQueueMounted(false);
+    queueProgress.value = 0;
+    setCinemaMode(false);
+    setIsExpanded(false);
+    setOpen(false, { skipAnimation: true });
+  }, [clearCollapseTimer, queueProgress, setOpen]);
+
+  const openQueueDrawer = useCallback(() => {
+    haptics.click();
+    setQueueMounted(true);
+    setOverlayTab('queue');
+    queueProgress.value = appearance.reduceMotion
+      ? 1
+      : withSpring(1, { damping: 28, stiffness: 260, mass: 0.9 });
+  }, [appearance.reduceMotion, haptics, queueProgress]);
+
+  const closeQueueDrawer = useCallback(() => {
+    haptics.click();
+    if (appearance.reduceMotion) {
+      queueProgress.value = 0;
+      setQueueMounted(false);
+      setOverlayTab('none');
+      return;
+    }
+    queueProgress.value = withTiming(
+      0,
+      { duration: 240, easing: Easing.out(Easing.cubic) },
+      (finished) => {
+        if (finished) {
+          scheduleOnRN(setQueueMounted, false);
+          scheduleOnRN(setOverlayTab, 'none');
+        }
+      }
+    );
+  }, [appearance.reduceMotion, haptics, queueProgress]);
+
+  const expandPlayer = useCallback(() => {
+    clearCollapseTimer();
+    haptics.click();
+    // Frame-0 UI-thread launch: start the exact Motion.sheetSpring BEFORE committing React state.
+    if (appearance.reduceMotion) {
+      progress.value = 1;
+    } else {
+      progress.value = withSpring(1, Motion.sheetSpring);
+    }
+    expandRafRef.current = requestAnimationFrame(() => {
+      expandRafRef.current = null;
+      startTransition(() => {
+        setIsExpanded(true);
+        setOpen(true, { skipAnimation: true });
+      });
+    });
+  }, [appearance.reduceMotion, clearCollapseTimer, haptics, progress, setOpen]);
+
+  const collapsePlayer = useCallback(() => {
+    clearCollapseTimer();
+    if (appearance.reduceMotion) {
+      progress.value = 0;
+      finalizeCollapseState();
+      return;
+    }
+    progress.value = withTiming(
+      0,
+      { duration: 260, easing: Easing.out(Easing.cubic) },
+      (finished) => {
+        if (finished) {
+          scheduleOnRN(finalizeCollapseState);
+        }
+      }
+    );
+  }, [appearance.reduceMotion, clearCollapseTimer, finalizeCollapseState, progress]);
+
+  const handleMiniSwipeNext = useCallback(() => {
+    haptics.segmentTick();
+    skipNext();
+  }, [haptics, skipNext]);
+
+  const handleMiniSwipePrev = useCallback(() => {
+    haptics.segmentTick();
+    skipPrevious();
+  }, [haptics, skipPrevious]);
+
+  const handleLikeWithBurst = useCallback(() => {
+    if (!currentTrack?.liked) {
+      likeBurst.trigger();
+    } else {
+      haptics.click();
+    }
+    toggleLikeCurrent();
+  }, [currentTrack?.liked, haptics, likeBurst, toggleLikeCurrent]);
+
+  const handleArtSingleTap = useCallback(() => {
+    // Keep all controls crisp & visible on thumbnail tap (no dimming overlay).
+  }, []);
+
+  const handleArtDoubleTap = useCallback(() => {
+    if (!currentTrack?.liked) {
+      likeBurst.trigger();
+      toggleLikeCurrent();
+    } else {
+      likeBurst.trigger();
+    }
+  }, [currentTrack?.liked, likeBurst, toggleLikeCurrent]);
+
+  const handleSwitchVideo = useCallback(async () => {
+    if (!currentTrack) return;
+    haptics.medium();
+    collapsePlayer();
+    try {
+      await switchAudioToVideo(currentTrack);
+      router.push('/video');
+    } catch {
+      // Video context handles errors
+    }
+  }, [collapsePlayer, currentTrack, haptics, switchAudioToVideo]);
+
+  const handleOpenAudioLab = useCallback(() => {
+    haptics.click();
+    collapsePlayer();
+    router.push('/settings/audiolab');
+  }, [collapsePlayer, haptics]);
+
+  const handleStartRadio = useCallback(() => {
+    if (!currentTrack) return;
+    haptics.confirm();
+    startRadio(currentTrack);
+  }, [currentTrack, haptics, startRadio]);
+
+  const handleCarouselScrollBeginDrag = useCallback(() => {
+    if (carouselDragResetTimerRef.current) {
+      clearTimeout(carouselDragResetTimerRef.current);
+      carouselDragResetTimerRef.current = null;
+    }
+    isUserDraggingCarouselRef.current = true;
+  }, []);
+
+  const handleCarouselScrollEndDrag = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const vx = Math.abs(e.nativeEvent.velocity?.x ?? 0);
+      if (vx < 0.05) {
+        if (carouselDragResetTimerRef.current) {
+          clearTimeout(carouselDragResetTimerRef.current);
+        }
+        carouselDragResetTimerRef.current = setTimeout(() => {
+          carouselDragResetTimerRef.current = null;
+          isUserDraggingCarouselRef.current = false;
+        }, 400);
+      }
+    },
+    []
+  );
+
+  // CRITICAL: Only handle momentum ends caused by a genuine user drag.
+  // Programmatic scrollToOffset() / layout shifts also fire onMomentumScrollEnd
+  // on Android & iOS — calling playQueueList there caused an infinite Next/Prev
+  // skip loop and overwrote the active YouTube/Radio queue with a ListQueue.
+  const handleCarouselScrollEnd = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (carouselDragResetTimerRef.current) {
+        clearTimeout(carouselDragResetTimerRef.current);
+        carouselDragResetTimerRef.current = null;
+      }
+      if (!isUserDraggingCarouselRef.current) return;
+      isUserDraggingCarouselRef.current = false;
+
+      const latestQueue = queueRef.current;
+      const latestIndex = currentIndexRef.current;
+      const latestTrackId = currentTrackIdRef.current;
+      const idx = Math.round(e.nativeEvent.contentOffset.x / Math.max(1, windowWidthRef.current));
+      if (
+        idx >= 0 &&
+        idx < latestQueue.length &&
+        idx !== latestIndex &&
+        latestQueue[idx]?.id !== latestTrackId
+      ) {
+        haptics.segmentTick();
+        if (idx === latestIndex + 1) {
+          skipNext();
+        } else {
+          playQueueList(latestQueue, idx, queueTitleRef.current ?? undefined);
+        }
+      }
+    },
+    [haptics, playQueueList, skipNext]
+  );
+
+  const onViewableItemsChanged = useRef(
+    (_info: { viewableItems: SimpleViewToken[] }) => {
+      // Driven via onMomentumScrollEnd for deliberate track changes
+    }
+  ).current;
+
+  // Keep mini-player guaranteed visible whenever a new track is loaded or active
+  // (prevents stuck miniSwipeX / progress values from hiding it automatically).
+  useEffect(() => {
+    if (!currentTrack?.id) return;
+    isDismissingRef.current = false;
+    miniSwipeX.value = 0;
+    if (!isExpanded) {
+      progress.value = 0;
+    }
+  }, [currentTrack?.id, isExpanded, miniSwipeX, progress]);
+
+  const handleDismissMiniPlayer = useCallback(() => {
+    haptics.heavy();
+    clearCollapseTimer();
+    setOverlayTab('none');
+    setQueueMounted(false);
+    queueProgress.value = 0;
+    setCinemaMode(false);
+    setIsExpanded(false);
+    setOpen(false);
+    progress.value = 0;
+    clearQueue(false);
+  }, [clearCollapseTimer, clearQueue, haptics, progress, queueProgress, setOpen]);
+
+  const widthSV = useSharedValue(Math.max(320, windowWidth));
+  useEffect(() => {
+    widthSV.value = Math.max(320, windowWidth);
+  }, [widthSV, windowWidth]);
+
+  const reduceMotionRef = useRef(appearance.reduceMotion);
+  reduceMotionRef.current = appearance.reduceMotion;
+
+  const isExpandedRef = useRef(isExpanded);
+  isExpandedRef.current = isExpanded;
+  const overlayTabRef = useRef(overlayTab);
+  overlayTabRef.current = overlayTab;
+  const windowHeightRef = useRef(offscreenY);
+  windowHeightRef.current = Math.max(400, physicalScreenHeight);
+  const windowWidthRef = useRef(windowWidth);
+  windowWidthRef.current = windowWidth;
+
+  // Rock-solid PanResponder for Mini-Player:
+  // - Works reliably ABOVE pushed Stack screens (Settings, Album, Artist, Playlist)
+  //   with zero RNGH nested GestureDetector touch swallowing on Android.
+  // - Swipe RIGHT (> 26% screen width or fast flick) -> single smooth dismiss off-screen
+  // - Swipe LEFT -> next track
+  // - Swipe UP -> expand Full Player
+  // - Always resets cleanly on terminate/cancel so the mini-player never gets hidden.
+  const miniPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evt, gs) =>
+          !isDismissingRef.current && (Math.abs(gs.dx) > 10 || gs.dy < -10),
+        onPanResponderGrant: () => {
+          miniStartXRef.current = miniSwipeX.value;
+          miniStartProgressRef.current = progress.value;
+        },
+        onPanResponderMove: (_evt, gs) => {
+          if (isDismissingRef.current) return;
+          if (Math.abs(gs.dx) > Math.abs(gs.dy)) {
+            if (gs.dx > 0) {
+              miniSwipeX.value = miniStartXRef.current + gs.dx;
+            } else {
+              miniSwipeX.value = clampNumber(gs.dx * 0.65, -90, 0);
+            }
+          } else if (gs.dy < 0) {
+            const h = Math.max(400, windowHeightRef.current);
+            progress.value = clampNumber(miniStartProgressRef.current + -gs.dy / (h * 0.65), 0, 1);
+          }
+        },
+        onPanResponderRelease: (_evt, gs) => {
+          if (isDismissingRef.current) return;
+          if (Math.abs(gs.dx) > Math.abs(gs.dy)) {
+            const w = Math.max(320, windowWidthRef.current);
+            const shouldDismiss = gs.dx > w * 0.26 || (gs.dx > 48 && gs.vx > 0.55);
+            if (shouldDismiss) {
+              isDismissingRef.current = true;
+              miniSwipeX.value = withTiming(
+                w + 60,
+                { duration: 210, easing: Easing.out(Easing.cubic) },
+                (finished) => {
+                  if (finished) {
+                    scheduleOnRN(handleDismissMiniPlayer);
+                  }
+                }
+              );
+              return;
+            }
+            const shouldNext = gs.dx < -64 || gs.vx < -0.55;
+            miniSwipeX.value = withSpring(0, Motion.snappySpring);
+            if (shouldNext) {
+              handleMiniSwipeNext();
+            }
+            return;
+          }
+          if (gs.dy < -44 || gs.vy < -0.45) {
+            clearCollapseTimer();
+            progress.value = reduceMotionRef.current
+              ? 1
+              : withSpring(1, Motion.sheetSpring);
+            expandRafRef.current = requestAnimationFrame(() => {
+              expandRafRef.current = null;
+              startTransition(() => {
+                setIsExpanded(true);
+                setOpen(true, { skipAnimation: true });
+              });
+            });
+          } else {
+            progress.value = reduceMotionRef.current
+              ? 0
+              : withSpring(0, Motion.sheetSpring);
+          }
+        },
+        onPanResponderTerminate: () => {
+          if (isDismissingRef.current) return;
+          miniSwipeX.value = withSpring(0, Motion.snappySpring);
+          if (!isExpandedRef.current) {
+            progress.value = withSpring(0, Motion.sheetSpring);
+          }
+        },
+      }),
+    [clearCollapseTimer, handleDismissMiniPlayer, handleMiniSwipeNext, miniSwipeX, progress, setOpen]
+  );
+
+  // Android Hardware Back Handler (matches YumaPlayer PlayerSheetGestures.kt)
+  useEffect(() => {
+    if (!isExpanded) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (overlayTab === 'queue') {
+        closeQueueDrawer();
+        return true;
+      }
+      if (overlayTab !== 'none') {
+        setOverlayTab('none');
+        return true;
+      }
+      collapsePlayer();
+      return true;
+    });
+    return () => sub.remove();
+  }, [closeQueueDrawer, collapsePlayer, isExpanded, overlayTab]);
+
+  const handleOpenLyricsFromSwipe = useCallback(() => {
+    haptics.click();
+    setOverlayTab('lyrics');
+  }, [haptics]);
+
+  const handleOpenQueueFromSwipe = useCallback(() => {
+    openQueueDrawer();
+  }, [openQueueDrawer]);
+
+  const handleCloseOverlayFromSwipe = useCallback(() => {
+    if (overlayTabRef.current === 'queue') {
+      closeQueueDrawer();
+      return;
+    }
+    haptics.click();
+    setOverlayTab('none');
+  }, [closeQueueDrawer, haptics]);
+
+  const queueHeaderPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evt, gs) =>
+          gs.dy > 8 && Math.abs(gs.dy) > Math.abs(gs.dx),
+        onPanResponderGrant: () => {
+          queueDragStartRef.current = queueProgress.value;
+        },
+        onPanResponderMove: (_evt, gs) => {
+          const h = Math.max(360, windowHeightRef.current * 0.72);
+          queueProgress.value = clampNumber(queueDragStartRef.current - gs.dy / h, 0, 1);
+        },
+        onPanResponderRelease: (_evt, gs) => {
+          if (queueProgress.value < 0.75 || gs.vy > 0.45 || gs.dy > 80) {
+            closeQueueDrawer();
+          } else {
+            queueProgress.value = withSpring(1, { damping: 28, stiffness: 260 });
+          }
+        },
+        onPanResponderTerminate: () => {
+          queueProgress.value = withSpring(1, { damping: 28, stiffness: 260 });
+        },
+      }),
+    [closeQueueDrawer, queueProgress]
+  );
+
+  const overlayOpenSV = useSharedValue(0);
+  useEffect(() => {
+    overlayOpenSV.value = overlayTab !== 'none' ? 1 : 0;
+  }, [overlayOpenSV, overlayTab]);
+
+  // Full-player vertical gestures (matches YumaPlayer SheetVerticalDragGestureHandler.kt):
+  // - Swipe DOWN anywhere on header -> close overlay if open, else minimize Full Player
+  // - Swipe DOWN anywhere on main stage -> minimize Full Player (threshold: 0.75 or velY > 520)
+  // - Swipe UP on LEFT half -> open Lyrics
+  // - Swipe UP on RIGHT half -> open Queue
+  // Rock-solid PanResponder for Full Player vertical gestures:
+  // Avoids RNGH v3 nested-GestureDetector native crashes on Android while still
+  // driving the Reanimated `progress` shared value smoothly at 60fps.
+  const headerPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evt, gs) =>
+          gs.dy > 10 && Math.abs(gs.dy) > Math.abs(gs.dx),
+        onPanResponderGrant: () => {
+          clearCollapseTimer();
+          dragStartProgressSV.value = progress.value;
+        },
+        onPanResponderMove: (_evt, gs) => {
+          if (overlayTabRef.current !== 'none') return;
+          const h = Math.max(400, windowHeightRef.current);
+          const delta = Math.max(0, gs.dy) / h;
+          progress.value = clampNumber(dragStartProgressSV.value - delta, 0, 1);
+        },
+        onPanResponderRelease: (_evt, gs) => {
+          if (overlayTabRef.current !== 'none') {
+            if (gs.dy > 36 || gs.vy > 0.45) {
+              handleCloseOverlayFromSwipe();
+            }
+            return;
+          }
+          if (progress.value <= 0.78 || gs.vy > 0.45 || gs.dy > 110) {
+            progress.value = withTiming(0, {
+              duration: 240,
+              easing: Easing.out(Easing.cubic),
+            });
+            clearCollapseTimer();
+            collapseTimerRef.current = setTimeout(() => {
+              collapseTimerRef.current = null;
+              finalizeCollapseState();
+            }, 260);
+          } else {
+            progress.value = withSpring(1, { damping: 28, stiffness: 260 });
+          }
+        },
+      }),
+    [clearCollapseTimer, dragStartProgressSV, finalizeCollapseState, handleCloseOverlayFromSwipe, progress]
+  );
+
+  const stagePanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evt, gs) =>
+          Math.abs(gs.dy) > 16 && Math.abs(gs.dy) > Math.abs(gs.dx) * 1.25,
+        onPanResponderGrant: () => {
+          clearCollapseTimer();
+          dragStartProgressSV.value = progress.value;
+        },
+        onPanResponderMove: (_evt, gs) => {
+          if (gs.dy > 0) {
+            const h = Math.max(400, windowHeightRef.current);
+            const delta = gs.dy / h;
+            progress.value = clampNumber(dragStartProgressSV.value - delta, 0, 1);
+          }
+        },
+        onPanResponderRelease: (evt, gs) => {
+          // Swipe UP: left half -> Lyrics, right half -> Queue
+          if (gs.dy < -52 || (gs.dy < -24 && gs.vy < -0.5)) {
+            progress.value = withSpring(1, { damping: 28, stiffness: 260 });
+            const touchX = evt.nativeEvent.pageX;
+            if (touchX < windowWidthRef.current * 0.5) {
+              handleOpenLyricsFromSwipe();
+            } else {
+              handleOpenQueueFromSwipe();
+            }
+            return;
+          }
+          // Swipe DOWN: minimize to Mini-Player cleanly with zero worklet-callback unmount
+          if (progress.value <= 0.78 || gs.vy > 0.45 || gs.dy > 110) {
+            progress.value = withTiming(0, {
+              duration: 240,
+              easing: Easing.out(Easing.cubic),
+            });
+            clearCollapseTimer();
+            collapseTimerRef.current = setTimeout(() => {
+              collapseTimerRef.current = null;
+              finalizeCollapseState();
+            }, 260);
+          } else {
+            progress.value = withSpring(1, { damping: 28, stiffness: 260 });
+          }
+        },
+      }),
+    [
+      clearCollapseTimer,
+      dragStartProgressSV,
+      finalizeCollapseState,
+      handleOpenLyricsFromSwipe,
+      handleOpenQueueFromSwipe,
+      progress,
+    ]
+  );
+
+  // Album art tap gestures now live per-slide in <ArtworkSlide /> so each
+  // GestureDetector owns its own RNGH v3 gesture instance.
+
+  // Animated styles driven by the SINGLE progress shared value
+  const miniContainerStyle = useAnimatedStyle(() => {
+    const p = progress.value;
+    const sheetOpacity = interpolate(p, [0, 0.25], [1, 0], 'clamp');
+    const swipeDismissFade =
+      miniSwipeX.value > 0
+        ? interpolate(miniSwipeX.value, [0, widthSV.value * 0.75], [1, 0.2], 'clamp')
+        : 1;
+    return {
+      opacity: sheetOpacity * swipeDismissFade,
+      transform: [
+        { translateX: miniSwipeX.value },
+        { translateY: interpolate(p, [0, 0.3], [0, 26], 'clamp') },
+        { scale: interpolate(p, [0, 0.25], [1, 0.94], 'clamp') },
+      ],
+    };
+  });
+
+  const miniSpinStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${spinDeg.value}deg` }],
+  }));
+
+  // Full-player morphing card transition (video 03:20–03:36):
+  // As user drags down, sheet scales smoothly into a rounded floating card while revealing screen behind.
+  const fullSheetStyle = useAnimatedStyle(() => {
+    const p = Math.min(1, Math.max(0, progress.value));
+    const isCollapsed = p <= 0.005;
+    return {
+      // Fade to 0 and park well below physical screen height (including Android nav bar/insets)
+      // so the collapsed full-screen player can NEVER peek below FloatingNavIsland.
+      opacity: isCollapsed ? 0 : interpolate(p, [0.005, 0.1], [0, 1], 'clamp'),
+      transform: [
+        {
+          translateY: isCollapsed
+            ? heightSV.value + 1000
+            : (1 - p) * heightSV.value,
+        },
+        {
+          scale: isCollapsed
+            ? 0.92
+            : interpolate(p, [0.12, 1], [0.92, 1], 'clamp'),
+        },
+      ],
+      borderTopLeftRadius: interpolate(p, [0.6, 1], [32, 0], 'clamp'),
+      borderTopRightRadius: interpolate(p, [0.6, 1], [32, 0], 'clamp'),
+      borderBottomLeftRadius: interpolate(p, [0.2, 0.85], [32, 0], 'clamp'),
+      borderBottomRightRadius: interpolate(p, [0.2, 0.85], [32, 0], 'clamp'),
+    };
+  });
+
+  const artBreathStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: artScale.value }],
+  }));
+
+  const chromeFadeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(cinemaProgress.value, [0, 1], [1, 0.08], 'clamp'),
+  }));
+
+  const sponsorStyle = useAnimatedStyle(() => ({
+    opacity: sponsorOpacity.value,
+    transform: [{ translateY: interpolate(sponsorOpacity.value, [0, 1], [8, 0]) }],
+  }));
+
+  // Interactive YumaPlayer Queue drawer animations (02:44–02:53):
+  // Player recedes upward while Queue slides up directly over the shared blurred backdrop.
+  const playerQueueRecedeStyle = useAnimatedStyle(() => {
+    const q = queueProgress.value;
+    return {
+      opacity: interpolate(q, [0, 0.7], [1, 0], 'clamp'),
+      transform: [
+        { translateY: -q * 92 },
+        { scale: interpolate(q, [0, 1], [1, 0.94], 'clamp') },
+      ],
+    };
+  });
+
+  const queueBottomBarStyle = useAnimatedStyle(() => {
+    const q = queueProgress.value;
+    const cinemaOp = interpolate(cinemaProgress.value, [0, 1], [1, 0.08], 'clamp');
+    const queueOp = interpolate(q, [0, 0.7], [1, 0], 'clamp');
+    return {
+      opacity: cinemaOp * queueOp,
+      transform: [
+        { translateY: -q * 92 },
+        { scale: interpolate(q, [0, 1], [1, 0.94], 'clamp') },
+      ],
+    };
+  });
+
+  const queueSheetSlideStyle = useAnimatedStyle(() => {
+    const q = queueProgress.value;
+    return {
+      opacity: interpolate(q, [0, 0.16], [0, 1], 'clamp'),
+      transform: [
+        { translateY: (1 - q) * heightSV.value * 0.85 },
+      ],
+    };
+  });
+
+  const artworkSize = useMemo(
+    () => clampNumber(windowWidth - Spacing.lg * 2, 260, 390),
+    [windowWidth]
+  );
+
+  const carouselEntries = useMemo<CarouselEntry[]>(() => {
+    const source = queue.length > 0 ? queue : currentTrack ? [currentTrack] : [];
+    const counts = new Map<string, number>();
+    return source.map((track) => {
+      const seen = counts.get(track.id) ?? 0;
+      counts.set(track.id, seen + 1);
+      return { track, key: `${track.id}#${seen}` };
+    });
+  }, [currentTrack, queue]);
+
+  const artworkKeyExtractor = useCallback((entry: CarouselEntry) => entry.key, []);
+
+  const artworkGetItemLayout = useCallback(
+    (_data: ArrayLike<CarouselEntry> | null | undefined, index: number) => ({
+      length: windowWidth,
+      offset: windowWidth * index,
+      index,
+    }),
+    [windowWidth]
+  );
+
+  const renderArtworkItem = useCallback(
+    ({ item }: ListRenderItemInfo<CarouselEntry>) => (
+      <ArtworkSlide
+        item={item.track}
+        windowWidth={windowWidth}
+        artworkSize={artworkSize}
+        surfaceColor={palette.surfaceContainerHigh}
+        placeholderColor={palette.onSurfaceVariant}
+        artBreathStyle={artBreathStyle}
+        showLikeBurst={item.track.id === currentTrack?.id}
+        likeBurstTriggerKey={likeBurst.triggerKey}
+        onSingleTap={handleArtSingleTap}
+        onDoubleTap={handleArtDoubleTap}
+      />
+    ),
+    [
+      artBreathStyle,
+      artworkSize,
+      currentTrack?.id,
+      handleArtDoubleTap,
+      handleArtSingleTap,
+      likeBurst.triggerKey,
+      palette.onSurfaceVariant,
+      palette.surfaceContainerHigh,
+      windowWidth,
+    ]
+  );
+
+  if (!currentTrack) return null;
+
+  const miniBottom = isOnTabs
+    ? Math.max(insets.bottom, 10) + Spacing.navBarHeight + 16
+    : Math.max(insets.bottom, 12) + 12;
+  const isBusy = isBuffering || isLoadingStream;
+  const badge = getQualityBadge(activeStreamSource, currentTrack);
+  const useStaticBlur = appearance.showBlurChrome && Platform.OS === 'ios';
+  const canvasUrl =
+    currentCanvas?.isVideo && appearance.canvasEnabled ? currentCanvas.url : null;
+
+  return (
+    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.portalRoot]}>
+      {/* ================================================================= */}
+      {/* FLOATING MINI-PLAYER                                              */}
+      {/* ================================================================= */}
+      {!hideMiniOnRoute ? (
+      <Animated.View
+        pointerEvents={isExpanded ? 'none' : 'box-none'}
+        style={[
+          styles.miniWrapper,
+          { bottom: miniBottom },
+          miniContainerStyle,
+        ]}
+        {...miniPanResponder.panHandlers}
+      >
+        <Pressable
+          onPress={expandPlayer}
+          style={[
+            styles.miniCapsule,
+            {
+              borderColor: palette.glassBorder,
+              shadowColor: '#000000',
+            },
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={`Now playing ${currentTrack.title} by ${currentTrack.artist}. Tap to expand player.`}
+        >
+            {canvasUrl && Platform.OS !== 'web' ? (
+              <CanvasVideoLayer url={canvasUrl} dimOpacity={0.56} />
+            ) : null}
+            {useStaticBlur ? (
+              <BlurView
+                intensity={isDark ? 42 : 52}
+                tint={isDark ? 'dark' : 'light'}
+                style={StyleSheet.absoluteFill}
+              />
+            ) : null}
+            <View
+              pointerEvents="none"
+              style={[
+                StyleSheet.absoluteFill,
+                {
+                  backgroundColor: useStaticBlur
+                    ? hexToRgba(palette.surfaceContainerHigh, isDark ? 0.62 : 0.7)
+                    : hexToRgba(palette.surfaceContainerHigh, 0.94),
+                },
+              ]}
+            />
+
+            <Animated.View style={[styles.miniArtWrap, miniSpinStyle]}>
+              {currentTrack.thumbnailUrl ? (
+                <Image
+                  source={{ uri: currentTrack.thumbnailUrl }}
+                  style={styles.miniArt}
+                  contentFit="cover"
+                />
+              ) : (
+                <View
+                  style={[
+                    styles.miniArtFallback,
+                    { backgroundColor: palette.surfaceContainerHighest },
+                  ]}
+                >
+                  <Music2 size={18} color={palette.onSurfaceVariant} />
+                </View>
+              )}
+            </Animated.View>
+
+            <View style={styles.miniTextCol}>
+              <Text
+                numberOfLines={1}
+                style={[styles.miniTitle, { color: palette.onSurface }]}
+              >
+                {currentTrack.title}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[styles.miniArtist, { color: palette.onSurfaceVariant }]}
+              >
+                {currentTrack.artist}
+              </Text>
+            </View>
+
+            <YumaPressable
+              onPress={handleLikeWithBurst}
+              style={styles.miniHeartBtn}
+              accessibilityLabel={currentTrack.liked ? 'Unlike' : 'Like'}
+            >
+              <Heart
+                size={18}
+                color={currentTrack.liked ? '#FF2D55' : palette.onSurfaceVariant}
+                fill={currentTrack.liked ? '#FF2D55' : 'transparent'}
+              />
+            </YumaPressable>
+
+            <MiniProgressPlayButton
+              isPlaying={isPlaying}
+              isBusy={isBusy}
+              active={!isExpanded && !hideMiniOnRoute}
+              onPress={togglePlayPause}
+            />
+        </Pressable>
+      </Animated.View>
+      ) : null}
+
+      {/* ================================================================= */}
+      {/* FULL-SCREEN EXPANDABLE PLAYER                                     */}
+      {/* ================================================================= */}
+      <Animated.View
+        pointerEvents={isExpanded ? 'auto' : 'none'}
+        accessibilityElementsHidden={!isExpanded}
+        importantForAccessibility={isExpanded ? 'auto' : 'no-hide-descendants'}
+        renderToHardwareTextureAndroid={isExpanded}
+        style={[
+          styles.fullRoot,
+          { backgroundColor: palette.background },
+          fullSheetStyle,
+        ]}
+      >
+        {appearance.livePlayerBackground ? (
+          <AmbientBackdrop
+            artworkUrl={currentTrack.thumbnailUrl}
+            canvasUrl={canvasUrl}
+            isLyricsOpen={overlayTab === 'lyrics'}
+            isExpanded={isExpanded}
+          />
+        ) : (
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: palette.background }]} />
+        )}
+
+        <View
+          style={[
+            styles.fullInner,
+            {
+              paddingTop: Math.max(insets.top, 12),
+              paddingBottom: Math.max(insets.bottom, 16),
+            },
+          ]}
+        >
+          {/* Top Bar (smoothly recedes behind Queue during YumaPlayer 02:44–02:53 slide-up) */}
+          <Animated.View
+            pointerEvents={overlayTab === 'queue' ? 'none' : 'auto'}
+            style={[styles.topArea, overlayTab === 'lyrics' ? null : playerQueueRecedeStyle]}
+            {...headerPanResponder.panHandlers}
+          >
+            {overlayTab === 'lyrics' ? (
+              <View style={styles.compactHeaderBar}>
+                <YumaPressable
+                  onPress={() => setOverlayTab('none')}
+                  style={styles.bareHeaderBtn}
+                  accessibilityLabel="Back to player"
+                >
+                  <ChevronDown size={25} color={palette.onSurface} />
+                </YumaPressable>
+
+                <YumaPressable
+                  onPress={() => setOverlayTab('none')}
+                  style={styles.compactTrackRow}
+                  accessibilityRole="button"
+                >
+                  {currentTrack.thumbnailUrl ? (
+                    <Image
+                      source={{ uri: currentTrack.thumbnailUrl }}
+                      style={styles.compactThumb}
+                      contentFit="cover"
+                    />
+                  ) : (
+                    <View
+                      style={[
+                        styles.compactThumb,
+                        {
+                          backgroundColor: palette.surfaceContainerHigh,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        },
+                      ]}
+                    >
+                      <Music2 size={16} color={palette.onSurfaceVariant} />
+                    </View>
+                  )}
+                  <View style={styles.compactTrackMeta}>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.compactTrackTitle, { color: palette.onSurface }]}
+                    >
+                      {currentTrack.title}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.compactTrackArtist,
+                        { color: hexToRgba(palette.onSurface, 0.72) },
+                      ]}
+                    >
+                      {currentTrack.artist}
+                    </Text>
+                  </View>
+                </YumaPressable>
+
+                <YumaPressable
+                  onPress={() => {
+                    haptics.click();
+                    openTrackActions(currentTrack);
+                  }}
+                  style={styles.bareHeaderBtn}
+                  accessibilityLabel="Track actions"
+                >
+                  <MoreVertical size={21} color={palette.onSurface} />
+                </YumaPressable>
+              </View>
+            ) : (
+              <Animated.View style={[styles.topBar, chromeFadeStyle]}>
+                <YumaPressable
+                  onPress={collapsePlayer}
+                  style={styles.bareHeaderBtn}
+                  accessibilityLabel="Collapse player"
+                >
+                  <ChevronDown size={26} color={palette.onSurface} />
+                </YumaPressable>
+
+                <View style={styles.topCenter}>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.topNowPlayingLabel, { color: palette.onSurface }]}
+                  >
+                    Now Playing
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.topSubtitle, { color: hexToRgba(palette.onSurface, 0.78) }]}
+                  >
+                    {queueTitle || currentTrack.albumName || currentTrack.title}
+                  </Text>
+                </View>
+
+                <YumaPressable
+                  onPress={() => {
+                    haptics.click();
+                    openTrackActions(currentTrack);
+                  }}
+                  style={styles.bareHeaderBtn}
+                  accessibilityLabel="Track actions"
+                >
+                  <MoreVertical size={22} color={palette.onSurface} />
+                </YumaPressable>
+              </Animated.View>
+            )}
+          </Animated.View>
+
+          {/* Expandable Overlay Content OR Main Player Stage */}
+          {overlayTab === 'lyrics' ? (
+            <View style={{ flex: 1 }}>
+              <YumaKaraokeView
+                onClose={() => setOverlayTab('none')}
+                onOpenShareCard={() => setShareCardOpen(true)}
+              />
+            </View>
+          ) : (
+            <Animated.View
+              pointerEvents={overlayTab === 'queue' ? 'none' : 'auto'}
+              style={[styles.mainStage, playerQueueRecedeStyle]}
+              {...stagePanResponder.panHandlers}
+            >
+              {/* Swipeable Album Art Carousel */}
+              <View style={styles.carouselWrap}>
+                <FlatList
+                  ref={carouselRef}
+                  data={carouselEntries}
+                  keyExtractor={artworkKeyExtractor}
+                  renderItem={renderArtworkItem}
+                  extraData={currentTrack.id}
+                  horizontal
+                  pagingEnabled
+                  showsHorizontalScrollIndicator={false}
+                  onLayout={handleCarouselLayout}
+                  onContentSizeChange={handleCarouselContentSizeChange}
+                  onScrollBeginDrag={handleCarouselScrollBeginDrag}
+                  onScrollEndDrag={handleCarouselScrollEndDrag}
+                  onMomentumScrollEnd={handleCarouselScrollEnd}
+                  onViewableItemsChanged={onViewableItemsChanged}
+                  getItemLayout={artworkGetItemLayout}
+                  initialNumToRender={3}
+                  maxToRenderPerBatch={3}
+                  windowSize={3}
+                  removeClippedSubviews={false}
+                  initialScrollIndex={
+                    currentIndex >= 0 && currentIndex < carouselEntries.length
+                      ? currentIndex
+                      : 0
+                  }
+                />
+              </View>
+
+              {/* Single-Line Inline Lyrics Strip RIGHT ABOVE Song Title (respects inlineLyrics toggle) */}
+              {appearance.inlineLyrics ? (
+                <Animated.View style={[styles.inlineLyricsWrap, chromeFadeStyle]}>
+                  <InlineLyricsStrip
+                    onPress={() => {
+                      haptics.click();
+                      setOverlayTab('lyrics');
+                    }}
+                  />
+                </Animated.View>
+              ) : null}
+
+              {/* Song Info + Outlined Heart */}
+              <Animated.View style={[styles.infoSection, chromeFadeStyle]}>
+                <View style={styles.infoTextCol}>
+                  {appearance.scrollingTextEnabled ? (
+                    <SongTitleText text={currentTrack.title} color={palette.onSurface} />
+                  ) : (
+                    <Text numberOfLines={1} style={[styles.songTitle, { color: palette.onSurface }]}>
+                      {currentTrack.title}
+                    </Text>
+                  )}
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.songArtist, { color: hexToRgba(palette.onSurface, 0.78) }]}
+                  >
+                    {currentTrack.artist}
+                  </Text>
+                </View>
+
+                <YumaPressable
+                  onPress={handleLikeWithBurst}
+                  style={styles.bareHeartBtn}
+                  accessibilityLabel={currentTrack.liked ? 'Unlike' : 'Like'}
+                >
+                  <Heart
+                    size={24}
+                    color={currentTrack.liked ? '#FF2D55' : hexToRgba(palette.onSurface, 0.85)}
+                    fill={currentTrack.liked ? '#FF2D55' : 'transparent'}
+                  />
+                </YumaPressable>
+              </Animated.View>
+
+              {/* SponsorBlock Auto-Skip Pill */}
+              {activeSponsorSkip ? (
+                <Animated.View
+                  style={[
+                    styles.sponsorPill,
+                    {
+                      backgroundColor: hexToRgba(palette.primaryContainer, 0.92),
+                      borderColor: hexToRgba(palette.primary, 0.45),
+                    },
+                    sponsorStyle,
+                  ]}
+                >
+                  <FastForward size={14} color={palette.primary} />
+                  <Text
+                    style={[styles.sponsorText, { color: palette.onPrimaryContainer }]}
+                  >
+                    Skipped {getSponsorCategoryLabel(activeSponsorSkip.segment.category)}
+                  </Text>
+                  <YumaPressable
+                    onPress={() => {
+                      haptics.click();
+                      undoSponsorSkip();
+                    }}
+                    style={[
+                      styles.undoPill,
+                      { backgroundColor: palette.primary },
+                    ]}
+                  >
+                    <Text style={[styles.undoText, { color: palette.onPrimary }]}>
+                      Undo
+                    </Text>
+                  </YumaPressable>
+                </Animated.View>
+              ) : null}
+
+              {/* Stardust Progress Bar */}
+              <Animated.View style={[styles.scrubberContainer, chromeFadeStyle]}>
+                <PlayerScrubberSection
+                  isExpanded={isExpanded}
+                  trackId={currentTrack.id}
+                  trackDurationSec={currentTrack.durationSec}
+                />
+              </Animated.View>
+
+              {/* Centered Codec / Bitrate Badge Pill (video 01:53–03:08: "OPUS | 65 kbps") */}
+              {appearance.showCodecInfo ? (
+                <Animated.View style={[styles.codecPillWrap, chromeFadeStyle]}>
+                  <View
+                    style={[
+                      styles.codecPill,
+                      {
+                        backgroundColor: hexToRgba(palette.onSurface, 0.08),
+                        borderColor: hexToRgba(palette.onSurface, 0.14),
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.codecPillText,
+                        { color: hexToRgba(palette.onSurface, 0.74) },
+                      ]}
+                    >
+                      {activeStreamSource === null
+                        ? isBusy
+                          ? 'Loading…'
+                          : 'Unavailable'
+                        : activeStreamSource === 'flac'
+                          ? 'FLAC  |  LOSSLESS'
+                          : activeStreamSource === 'jiosaavn'
+                            ? `AAC  |  ${activeStreamBitrateKbps || currentTrack.bitrate || 320} kbps`
+                            : activeStreamSource === 'local'
+                              ? `LOCAL  |  ${activeStreamBitrateKbps || currentTrack.bitrate || 320} kbps`
+                              : `${(activeStreamCodec || 'opus').toUpperCase()}  |  ${activeStreamBitrateKbps || currentTrack.bitrate || 128} kbps`}
+                    </Text>
+                  </View>
+                </Animated.View>
+              ) : null}
+
+              {/* Transport Row: Shuffle | (Prev [Play FAB] Next) Pill | Repeat */}
+              <Animated.View style={[styles.transportRow, chromeFadeStyle]}>
+                <YumaPressable
+                  onPress={() => {
+                    haptics.selection();
+                    setShuffle(!shuffle);
+                  }}
+                  style={styles.transportOuterBtn}
+                  accessibilityLabel={shuffle ? 'Disable shuffle' : 'Enable shuffle'}
+                >
+                  <Shuffle
+                    size={22}
+                    color={shuffle ? palette.primary : hexToRgba(palette.onSurface, 0.65)}
+                  />
+                  {shuffle ? (
+                    <View style={[styles.activeDot, { backgroundColor: palette.primary }]} />
+                  ) : null}
+                </YumaPressable>
+
+                <View
+                  style={[
+                    styles.transportCenterPill,
+                    {
+                      backgroundColor: hexToRgba(palette.onSurface, 0.1),
+                    },
+                  ]}
+                >
+                  <YumaPressable
+                    onPress={() => {
+                      haptics.light();
+                      skipPrevious();
+                    }}
+                    style={styles.transportSkipBtn}
+                    accessibilityLabel="Previous track"
+                  >
+                    <SkipBack size={26} color={palette.onSurface} fill={palette.onSurface} />
+                  </YumaPressable>
+
+                  <YumaPressable
+                    onPress={() => {
+                      haptics.medium();
+                      togglePlayPause();
+                    }}
+                    style={[
+                      styles.playFab,
+                      {
+                        backgroundColor: palette.primary,
+                      },
+                    ]}
+                    accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+                  >
+                    {isBusy ? (
+                      <BufferingArcRing color={palette.onPrimary} />
+                    ) : isPlaying ? (
+                      <Pause
+                        size={30}
+                        color={palette.onPrimary}
+                        fill={palette.onPrimary}
+                      />
+                    ) : (
+                      <Play
+                        size={30}
+                        color={palette.onPrimary}
+                        fill={palette.onPrimary}
+                        style={{ marginLeft: 3 }}
+                      />
+                    )}
+                  </YumaPressable>
+
+                  <YumaPressable
+                    onPress={() => {
+                      haptics.light();
+                      skipNext();
+                    }}
+                    style={styles.transportSkipBtn}
+                    accessibilityLabel="Next track"
+                  >
+                    <SkipForward
+                      size={26}
+                      color={palette.onSurface}
+                      fill={palette.onSurface}
+                    />
+                  </YumaPressable>
+                </View>
+
+                <YumaPressable
+                  onPress={() => {
+                    haptics.selection();
+                    cycleRepeatMode();
+                  }}
+                  style={styles.transportOuterBtn}
+                  accessibilityLabel={`Repeat mode ${repeatMode}`}
+                >
+                  {repeatMode === 'one' ? (
+                    <Repeat1 size={22} color={palette.primary} />
+                  ) : (
+                    <Repeat
+                      size={22}
+                      color={
+                        repeatMode === 'all'
+                          ? palette.primary
+                          : hexToRgba(palette.onSurface, 0.65)
+                      }
+                    />
+                  )}
+                  {repeatMode !== 'off' ? (
+                    <View style={[styles.activeDot, { backgroundColor: palette.primary }]} />
+                  ) : null}
+                </YumaPressable>
+              </Animated.View>
+            </Animated.View>
+          )}
+
+          {/* Minimal Lyrics Playback Footer (video 02:06–02:21) OR Standard 3-Item Bottom Bar */}
+          {overlayTab === 'lyrics' ? (
+            <View style={styles.lyricsFooter}>
+              <PlayerScrubberSection
+                isExpanded={isExpanded}
+                trackId={currentTrack.id}
+                trackDurationSec={currentTrack.durationSec}
+              />
+              <View style={styles.lyricsTransportRow}>
+                <YumaPressable
+                  onPress={() => {
+                    haptics.light();
+                    skipPrevious();
+                  }}
+                  style={styles.transportSkipBtn}
+                  accessibilityLabel="Previous track"
+                >
+                  <SkipBack size={26} color={palette.onSurface} fill={palette.onSurface} />
+                </YumaPressable>
+
+                <YumaPressable
+                  onPress={() => {
+                    haptics.medium();
+                    togglePlayPause();
+                  }}
+                  style={[styles.lyricsPlayCircle, { backgroundColor: palette.primary }]}
+                  accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+                >
+                  {isBusy ? (
+                    <BufferingArcRing color={palette.onPrimary} />
+                  ) : isPlaying ? (
+                    <Pause size={26} color={palette.onPrimary} fill={palette.onPrimary} />
+                  ) : (
+                    <Play
+                      size={26}
+                      color={palette.onPrimary}
+                      fill={palette.onPrimary}
+                      style={{ marginLeft: 3 }}
+                    />
+                  )}
+                </YumaPressable>
+
+                <YumaPressable
+                  onPress={() => {
+                    haptics.light();
+                    skipNext();
+                  }}
+                  style={styles.transportSkipBtn}
+                  accessibilityLabel="Next track"
+                >
+                  <SkipForward size={26} color={palette.onSurface} fill={palette.onSurface} />
+                </YumaPressable>
+              </View>
+            </View>
+          ) : (
+            <Animated.View
+              pointerEvents={overlayTab === 'queue' ? 'none' : 'auto'}
+              style={[
+                styles.bottomActionBar,
+                overlayTab === 'none' ? queueBottomBarStyle : playerQueueRecedeStyle,
+              ]}
+            >
+            <YumaPressable
+              onPress={() => {
+                haptics.click();
+                setOverlayTab((t) => (t === 'lyrics' ? 'none' : 'lyrics'));
+              }}
+              style={styles.bareBottomBtn}
+              accessibilityLabel="Lyrics"
+            >
+              <MessageSquareQuote
+                size={23}
+                color={hexToRgba(palette.onSurface, 0.85)}
+              />
+            </YumaPressable>
+
+            <YumaPressable
+              onPress={handleSwitchVideo}
+              style={[
+                styles.coverPillBtn,
+                {
+                  borderColor: hexToRgba(palette.onSurface, 0.25),
+                  backgroundColor: hexToRgba(palette.onSurface, 0.05),
+                },
+              ]}
+              accessibilityLabel="Switch between Cover and Video"
+            >
+              <Text style={[styles.coverPillText, { color: palette.onSurface }]}>
+                Cover
+              </Text>
+            </YumaPressable>
+
+            <YumaPressable
+              onPress={() => {
+                if (overlayTab === 'queue') closeQueueDrawer();
+                else openQueueDrawer();
+              }}
+              style={styles.bareBottomBtn}
+              accessibilityLabel="Up Next Queue"
+            >
+              <ListMusic
+                size={23}
+                color={
+                  overlayTab === 'queue'
+                    ? palette.primary
+                    : hexToRgba(palette.onSurface, 0.85)
+                }
+              />
+            </YumaPressable>
+            </Animated.View>
+          )}
+        </View>
+
+        {/* Interactive YumaPlayer 02:44–02:53 Up Next Queue Drawer */}
+        {queueMounted ? (
+          <Animated.View
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                paddingTop: Math.max(insets.top, 12),
+                paddingBottom: Math.max(insets.bottom, 12),
+                zIndex: 10,
+                elevation: 10,
+              },
+              queueSheetSlideStyle,
+            ]}
+          >
+            <PlayerQueueSheet
+              onClose={closeQueueDrawer}
+              headerPanHandlers={queueHeaderPanResponder.panHandlers}
+            />
+          </Animated.View>
+        ) : null}
+      </Animated.View>
+
+      {/* Lyric Story Card Modal */}
+      <LyricStoryCardModal
+        visible={shareCardOpen}
+        onClose={() => setShareCardOpen(false)}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  portalRoot: {
+    zIndex: 100,
+    elevation: 100,
+  },
+  // Mini-Player
+  miniWrapper: {
+    position: 'absolute',
+    left: Spacing.md,
+    right: Spacing.md,
+    zIndex: 50,
+    elevation: 50,
+  },
+  miniCapsule: {
+    height: MINI_HEIGHT,
+    borderRadius: Radius.pill,
+    borderCurve: 'continuous',
+    borderWidth: 0.75,
+    overflow: 'hidden',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 10,
+    paddingRight: 10,
+    gap: 10,
+    elevation: 10,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.34,
+    shadowRadius: 16,
+  },
+  miniArtWrap: {
+    width: MINI_ART_SIZE,
+    height: MINI_ART_SIZE,
+    borderRadius: MINI_ART_SIZE / 2,
+    overflow: 'hidden',
+  },
+  miniArt: {
+    width: '100%',
+    height: '100%',
+  },
+  miniArtFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniTextCol: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: 1,
+  },
+  miniTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 14,
+    lineHeight: 18,
+  },
+  miniArtist: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  miniHeartBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniPlayWrap: {
+    width: MINI_RING_SIZE,
+    height: MINI_RING_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniRingSvg: {
+    position: 'absolute',
+  },
+  miniPlayCore: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // Full Player
+  fullRoot: {
+    ...StyleSheet.absoluteFill,
+    overflow: 'hidden',
+    zIndex: 60,
+    elevation: 60,
+  },
+  fullInner: {
+    flex: 1,
+    justifyContent: 'space-between',
+  },
+  blobA: {
+    position: 'absolute',
+    width: 320,
+    height: 320,
+    borderRadius: 160,
+    top: -60,
+    left: -90,
+  },
+  blobB: {
+    position: 'absolute',
+    width: 340,
+    height: 340,
+    borderRadius: 170,
+    bottom: 90,
+    right: -120,
+  },
+  topArea: {
+    paddingHorizontal: Spacing.md,
+    paddingBottom: Spacing.xs,
+  },
+  dragHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: Radius.pill,
+    alignSelf: 'center',
+    marginBottom: Spacing.sm,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  topCenter: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 5,
+  },
+  topSubtitle: {
+    fontFamily: FontFamily.semibold,
+    fontSize: 11.5,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  topBadgesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  topPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: Radius.pill,
+    borderWidth: 0.5,
+    maxWidth: 140,
+  },
+  topPillText: {
+    fontFamily: FontFamily.semibold,
+    fontSize: 10.5,
+  },
+  circleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  circleBtnSm: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mainStage: {
+    flex: 1,
+    justifyContent: 'space-evenly',
+  },
+  carouselWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Spacing.sm,
+  },
+  artSlide: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  artFrame: {
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+    elevation: 18,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.45,
+    shadowRadius: 24,
+  },
+  artImage: {
+    width: '100%',
+    height: '100%',
+  },
+  artPlaceholder: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  infoSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.sm,
+  },
+  infoTextCol: {
+    flex: 1,
+    gap: 3,
+  },
+  marqueeBox: {
+    overflow: 'hidden',
+    width: '100%',
+    position: 'relative',
+  },
+  marqueeMeasureHost: {
+    position: 'absolute',
+    opacity: 0,
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  marqueeTrack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  songTitle: {
+    fontFamily: FontFamily.extrabold,
+    fontSize: 23,
+    lineHeight: 29,
+    letterSpacing: -0.35,
+  },
+  artistRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  songArtist: {
+    fontFamily: FontFamily.medium,
+    fontSize: 15,
+    lineHeight: 20,
+    flexShrink: 1,
+  },
+  qualityBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
+    borderRadius: Radius.pill,
+    borderWidth: 0.5,
+  },
+  qualityBadgeText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 9.5,
+    letterSpacing: 0.45,
+  },
+  feedbackBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sponsorPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 8,
+    paddingLeft: 12,
+    paddingRight: 6,
+    paddingVertical: 5,
+    borderRadius: Radius.pill,
+    borderWidth: 0.75,
+  },
+  sponsorText: {
+    fontFamily: FontFamily.semibold,
+    fontSize: 12,
+  },
+  undoPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: Radius.pill,
+  },
+  undoText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 11,
+  },
+  scrubberContainer: {
+    paddingHorizontal: Spacing.lg,
+  },
+  codecPillWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -6,
+  },
+  codecPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+    borderWidth: 0.5,
+  },
+  codecPillText: {
+    fontFamily: FontFamily.semibold,
+    fontSize: 10.5,
+    letterSpacing: 0.6,
+    fontVariant: ['tabular-nums'],
+  },
+  scrubberWrap: {
+    gap: 2,
+  },
+  customScrubber: {
+    height: 38,
+    justifyContent: 'center',
+  },
+  hairlineTrackWrap: {
+    height: 38,
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  hairlineBg: {
+    height: 3,
+    borderRadius: 2,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  hairlineBuf: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+  },
+  hairlineFill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+  },
+  hairlineThumb: {
+    position: 'absolute',
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    top: 14,
+  },
+  bareHeaderBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topNowPlayingLabel: {
+    fontFamily: FontFamily.semibold,
+    fontSize: 13.5,
+    lineHeight: 17,
+  },
+  compactHeaderBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  compactTrackRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  compactThumb: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  compactTrackMeta: {
+    flex: 1,
+    gap: 1,
+  },
+  compactTrackTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 15,
+    lineHeight: 19,
+  },
+  compactTrackArtist: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12.5,
+    lineHeight: 16,
+  },
+  queueMiniStage: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: Spacing.md,
+    marginBottom: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    gap: 10,
+  },
+  queueMiniLeft: {
+    flex: 1,
+    gap: 2,
+  },
+  queueMiniLabel: {
+    fontFamily: FontFamily.bold,
+    fontSize: 10.5,
+    letterSpacing: 0.7,
+  },
+  queueMiniSub: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+  },
+  queueMiniPlay: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lyricsFooter: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.xs,
+    gap: Spacing.xs,
+  },
+  lyricsTransportRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 26,
+    paddingTop: 2,
+  },
+  lyricsPlayCircle: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bareHeartBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  yumaTrackBg: {
+    height: 7,
+    borderRadius: 4,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  yumaTrackFill: {
+    height: '100%',
+    borderRadius: 4,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  yumaGlowTip: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 4,
+    borderRadius: 2,
+    opacity: 0.9,
+  },
+  timersRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+    marginTop: 4,
+  },
+  timerText: {
+    fontFamily: FontFamily.medium,
+    fontSize: 12,
+  },
+  tabular: {
+    fontVariant: ['tabular-nums'],
+  },
+  transportRow: {
+    paddingHorizontal: Spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  transportOuterBtn: {
+    width: 44,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  transportCenterPill: {
+    flex: 1,
+    maxWidth: 256,
+    height: 82,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    borderRadius: Radius.pill,
+    borderCurve: 'continuous',
+  },
+  transportSkipBtn: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playFab: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activeDot: {
+    position: 'absolute',
+    bottom: 4,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+  },
+  inlineLyricsWrap: {
+    paddingHorizontal: Spacing.lg,
+    marginTop: 4,
+  },
+  inlineLyricsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 28,
+  },
+  inlineLyricClip: {
+    flexShrink: 1,
+    overflow: 'hidden',
+    minHeight: 22,
+    justifyContent: 'center',
+  },
+  inlineLyricSingle: {
+    fontFamily: FontFamily.semibold,
+    fontSize: 15.5,
+    lineHeight: 21,
+  },
+  bottomActionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.xs,
+  },
+  bareBottomBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coverPillBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 7,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  coverPillText: {
+    fontFamily: FontFamily.medium,
+    fontSize: 13,
+  },
+});

@@ -1,0 +1,9 @@
+{
+  "name": "shorty-native",
+  "version": "1.0.0",
+  "description": "Local Expo native module for Shorty AudioLab DSP, output routing, Quick Settings tiles, widgets, artwork palette extraction, and audio fingerprint capture.",
+  "main": "index.ts",
+  "types": "index.ts",
+  "license": "MIT",
+  "private": true
+}

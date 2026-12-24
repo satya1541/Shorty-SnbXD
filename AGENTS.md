@@ -36,6 +36,7 @@ Docs: https://docs.expo.dev/eas/index.md
 
 ## Rules
 
+- **NEVER run native builds or OTA updates on your own.** Do NOT execute `eas build`, `eas update`, `eas submit`, `eas workflow:run`, `npx expo run:android`, `npx expo run:ios`, `npx expo prebuild`, or any Gradle/Xcode build/release command unless the user explicitly asks you to build or push an OTA update.
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md

@@ -1,180 +1,362 @@
-import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
-import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { router } from 'expo-router';
+import { ArrowLeft, TrendingUp } from 'lucide-react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  FlatList,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ExternalLink } from '@/components/external-link';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Collapsible } from '@/components/ui/collapsible';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import {
+  MediaCard,
+  ShimmerMediaCarousel,
+  ShimmerSongRows,
+  SongRow,
+} from '@/components/cards';
+import {
+  AnimatedHomeBackground,
+  SectionHeader,
+  YumaGlassCard,
+  YumaPressable,
+} from '@/components/yds';
+import { useAudio } from '@/contexts/AudioContext';
+import { useTheme } from '@/contexts/ThemeContext';
+import {
+  InnerTube,
+  type InnerTubeChartsPage,
+  type InnerTubeExplorePage,
+} from '@/services/api';
+import { hexToRgba } from '@/theme/palette';
+import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 
-export default function TabTwoScreen() {
-  const safeAreaInsets = useSafeAreaInsets();
-  const insets = {
-    ...safeAreaInsets,
-    bottom: safeAreaInsets.bottom + BottomTabInset + Spacing.three,
-  };
-  const theme = useTheme();
+const BOTTOM_CLEARANCE = 168;
 
-  const contentPlatformStyle = Platform.select({
-    android: {
-      paddingTop: insets.top,
-      paddingLeft: insets.left,
-      paddingRight: insets.right,
-      paddingBottom: insets.bottom,
-    },
-    web: {
-      paddingTop: Spacing.six,
-      paddingBottom: Spacing.four,
-    },
-  });
+export default function ExploreScreen() {
+  const insets = useSafeAreaInsets();
+  const { palette, appearance, haptics } = useTheme();
+  const {
+    currentTrack,
+    isPlaying,
+    playQueueList,
+    openTrackActions,
+  } = useAudio();
+
+  const [explore, setExplore] = useState<InnerTubeExplorePage | null>(null);
+  const [charts, setCharts] = useState<InnerTubeChartsPage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadData = useCallback(async () => {
+    try {
+      const [exp, ch] = await Promise.all([
+        InnerTube.explore(),
+        InnerTube.charts('US'),
+      ]);
+      setExplore(exp);
+      setCharts(ch);
+    } catch {
+      // Keep UI responsive
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    haptics.light();
+    await loadData();
+    setRefreshing(false);
+  }, [haptics, loadData]);
 
   return (
-    <ScrollView
-      style={[styles.scrollView, { backgroundColor: theme.background }]}
-      contentInset={insets}
-      contentContainerStyle={[styles.contentContainer, contentPlatformStyle]}>
-      <ThemedView style={styles.container}>
-        <ThemedView style={styles.titleContainer}>
-          <ThemedText type="subtitle">Explore</ThemedText>
-          <ThemedText style={styles.centerText} themeColor="textSecondary">
-            This starter app includes example{'\n'}code to help you get started.
-          </ThemedText>
+    <View style={[styles.root, { backgroundColor: palette.background }]}>
+      <AnimatedHomeBackground variant={appearance.homeBackground} isPlaying={isPlaying} />
 
-          <ExternalLink href="https://docs.expo.dev" asChild>
-            <Pressable style={({ pressed }) => pressed && styles.pressed}>
-              <ThemedView type="backgroundElement" style={styles.linkButton}>
-                <ThemedText type="link">Expo documentation</ThemedText>
-                <SymbolView
-                  tintColor={theme.text}
-                  name={{ ios: 'arrow.up.right.square', android: 'link', web: 'link' }}
-                  size={12}
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: insets.top + Spacing.sm,
+            paddingBottom: insets.bottom + BOTTOM_CLEARANCE,
+          },
+        ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={palette.primary}
+            colors={[palette.primary]}
+          />
+        }
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <YumaPressable
+            onPress={() => router.back()}
+            style={[
+              styles.backBtn,
+              {
+                backgroundColor: palette.glassBackground,
+                borderColor: palette.glassBorder,
+              },
+            ]}
+            accessibilityLabel="Go back"
+          >
+            <ArrowLeft size={20} color={palette.onSurface} />
+          </YumaPressable>
+          <View style={styles.headerText}>
+            <Text style={[styles.screenTitle, { color: palette.onSurface }]}>Explore</Text>
+            <Text style={[styles.screenSub, { color: palette.onSurfaceVariant }]}>
+              Charts, new releases & moods
+            </Text>
+          </View>
+        </View>
+
+        {/* New Release Albums */}
+        <View style={styles.section}>
+          <View style={styles.headerInset}>
+            <SectionHeader title="New Release Albums" />
+          </View>
+          {loading ? (
+            <ShimmerMediaCarousel count={4} />
+          ) : explore?.newReleases && explore.newReleases.length > 0 ? (
+            <FlatList
+              horizontal
+              data={explore.newReleases}
+              keyExtractor={(item) => `nr_${item.id}`}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.carouselContent}
+              renderItem={({ item }) => (
+                <MediaCard
+                  title={item.title}
+                  subtitle={item.year ? `${item.artist} • ${item.year}` : item.artist}
+                  imageUrl={item.thumbnailUrl}
+                  kind="album"
+                  onPress={() =>
+                    router.push({
+                      pathname: '/album/[id]',
+                      params: { id: item.browseId ?? item.id, source: item.source },
+                    })
+                  }
                 />
-              </ThemedView>
-            </Pressable>
-          </ExternalLink>
-        </ThemedView>
+              )}
+            />
+          ) : null}
+        </View>
 
-        <ThemedView style={styles.sectionsWrapper}>
-          <Collapsible title="File-based routing">
-            <ThemedText type="small">
-              This app has two screens: <ThemedText type="code">src/app/index.tsx</ThemedText> and{' '}
-              <ThemedText type="code">src/app/explore.tsx</ThemedText>
-            </ThemedText>
-            <ThemedText type="small">
-              The layout file in <ThemedText type="code">src/app/_layout.tsx</ThemedText> sets up
-              the tab navigator.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/router/introduction">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
+        {/* Top Charts Songs */}
+        <View style={styles.sectionPadded}>
+          <SectionHeader
+            title="Top Charts"
+            subtitle="Trending tracks"
+            actionLabel={charts?.songs && charts.songs.length > 0 ? 'Play all' : undefined}
+            onActionPress={
+              charts?.songs && charts.songs.length > 0
+                ? () => void playQueueList(charts.songs, 0, 'Top Charts')
+                : undefined
+            }
+          />
+          {loading ? (
+            <ShimmerSongRows count={6} />
+          ) : charts?.songs && charts.songs.length > 0 ? (
+            <YumaGlassCard borderRadius={Radius.sheetList} style={styles.listCard}>
+              {charts.songs.slice(0, 15).map((track, idx) => (
+                <SongRow
+                  key={`ch_${track.id}_${idx}`}
+                  track={track}
+                  index={idx}
+                  showIndex
+                  isActive={currentTrack?.id === track.id}
+                  isPlaying={currentTrack?.id === track.id && isPlaying}
+                  onPress={() => void playQueueList(charts.songs, idx, 'Top Charts')}
+                  onMenuPress={openTrackActions}
+                />
+              ))}
+            </YumaGlassCard>
+          ) : (
+            <YumaGlassCard borderRadius={Radius.segmentOuter} style={styles.emptyCard}>
+              <TrendingUp size={20} color={palette.primary} />
+              <Text style={[styles.emptyText, { color: palette.onSurfaceVariant }]}>
+                Charts are temporarily unavailable. Pull to retry.
+              </Text>
+            </YumaGlassCard>
+          )}
+        </View>
 
-          <Collapsible title="Android, iOS, and web support">
-            <ThemedView type="backgroundElement" style={styles.collapsibleContent}>
-              <ThemedText type="small">
-                You can open this project on Android, iOS, and the web. To open the web version,
-                press <ThemedText type="smallBold">w</ThemedText> in the terminal running this
-                project.
-              </ThemedText>
-              <Image
-                source={require('@/assets/images/tutorial-web.png')}
-                style={styles.imageTutorial}
-              />
-            </ThemedView>
-          </Collapsible>
+        {/* Top Artists from Charts */}
+        {charts?.artists && charts.artists.length > 0 ? (
+          <View style={styles.section}>
+            <View style={styles.headerInset}>
+              <SectionHeader title="Top Artists" />
+            </View>
+            <FlatList
+              horizontal
+              data={charts.artists}
+              keyExtractor={(item) => `ca_${item.id}`}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.carouselContent}
+              renderItem={({ item }) => (
+                <MediaCard
+                  title={item.name}
+                  subtitle="Artist"
+                  imageUrl={item.thumbnailUrl}
+                  kind="artist"
+                  shape="round"
+                  onPress={() =>
+                    router.push({
+                      pathname: '/artist/[id]',
+                      params: { id: item.id, source: item.source ?? 'youtube' },
+                    })
+                  }
+                />
+              )}
+            />
+          </View>
+        ) : null}
 
-          <Collapsible title="Images">
-            <ThemedText type="small">
-              For static images, you can use the <ThemedText type="code">@2x</ThemedText> and{' '}
-              <ThemedText type="code">@3x</ThemedText> suffixes to provide files for different
-              screen densities.
-            </ThemedText>
-            <Image source={require('@/assets/images/react-logo.png')} style={styles.imageReact} />
-            <ExternalLink href="https://reactnative.dev/docs/images">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Light and dark mode components">
-            <ThemedText type="small">
-              This template has light and dark mode support. The{' '}
-              <ThemedText type="code">useColorScheme()</ThemedText> hook lets you inspect what the
-              user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Animations">
-            <ThemedText type="small">
-              This template includes an example of an animated component. The{' '}
-              <ThemedText type="code">src/components/ui/collapsible.tsx</ThemedText> component uses
-              the powerful <ThemedText type="code">react-native-reanimated</ThemedText> library to
-              animate opening this hint.
-            </ThemedText>
-          </Collapsible>
-        </ThemedView>
-        {Platform.OS === 'web' && <WebBadge />}
-      </ThemedView>
-    </ScrollView>
+        {/* Moods & Genres */}
+        {explore?.moodsAndGenres && explore.moodsAndGenres.length > 0 ? (
+          explore.moodsAndGenres.map((group) => (
+            <View key={group.title} style={styles.sectionPadded}>
+              <SectionHeader title={group.title} />
+              <View style={styles.moodGrid}>
+                {group.items.map((item) => {
+                  const stripe = item.stripeColor ?? palette.primary;
+                  return (
+                    <YumaPressable
+                      key={`${item.browseId}_${item.params}_${item.title}`}
+                      onPress={() => {
+                        router.push({
+                          pathname: '/playlist/[id]',
+                          params: { id: item.browseId, source: 'youtube' },
+                        });
+                      }}
+                      style={[
+                        styles.moodTile,
+                        {
+                          backgroundColor: palette.glassBackground,
+                          borderColor: palette.glassBorder,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.moodStripe,
+                          { backgroundColor: hexToRgba(stripe, 0.9) },
+                        ]}
+                      />
+                      <Text
+                        numberOfLines={2}
+                        style={[styles.moodLabel, { color: palette.onSurface }]}
+                      >
+                        {item.title}
+                      </Text>
+                    </YumaPressable>
+                  );
+                })}
+              </View>
+            </View>
+          ))
+        ) : null}
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollView: {
+  root: {
     flex: 1,
   },
-  contentContainer: {
+  content: {
+    gap: Spacing.lg,
+  },
+  header: {
     flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm + 4,
+    paddingHorizontal: Spacing.md,
+  },
+  backBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 0.5,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  container: {
-    maxWidth: MaxContentWidth,
-    flexGrow: 1,
+  headerText: {
+    flex: 1,
   },
-  titleContainer: {
-    gap: Spacing.three,
+  screenTitle: {
+    fontFamily: FontFamily.extrabold,
+    fontSize: 28,
+    lineHeight: 33,
+    letterSpacing: -0.6,
+  },
+  screenSub: {
+    fontFamily: FontFamily.medium,
+    fontSize: 13,
+  },
+  section: {
+    gap: Spacing.sm + 2,
+  },
+  sectionPadded: {
+    paddingHorizontal: Spacing.md,
+    gap: Spacing.sm + 2,
+  },
+  headerInset: {
+    paddingHorizontal: Spacing.md,
+  },
+  carouselContent: {
+    paddingHorizontal: Spacing.md,
+    gap: Spacing.sm + 4,
+  },
+  listCard: {
+    padding: Spacing.xs + 2,
+  },
+  emptyCard: {
+    padding: Spacing.lg,
     alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.six,
+    gap: Spacing.sm,
   },
-  centerText: {
+  emptyText: {
+    fontFamily: FontFamily.regular,
+    fontSize: 13,
     textAlign: 'center',
   },
-  pressed: {
-    opacity: 0.7,
-  },
-  linkButton: {
+  moodGrid: {
     flexDirection: 'row',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.five,
-    justifyContent: 'center',
-    gap: Spacing.one,
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+  },
+  moodTile: {
+    width: '48%',
+    minHeight: 54,
+    borderRadius: Radius.md,
+    borderWidth: 0.5,
+    flexDirection: 'row',
     alignItems: 'center',
+    overflow: 'hidden',
+    paddingRight: Spacing.sm,
+    gap: Spacing.sm + 2,
   },
-  sectionsWrapper: {
-    gap: Spacing.five,
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
+  moodStripe: {
+    width: 5,
+    alignSelf: 'stretch',
   },
-  collapsibleContent: {
-    alignItems: 'center',
-  },
-  imageTutorial: {
-    width: '100%',
-    aspectRatio: 296 / 171,
-    borderRadius: Spacing.three,
-    marginTop: Spacing.two,
-  },
-  imageReact: {
-    width: 100,
-    height: 100,
-    alignSelf: 'center',
+  moodLabel: {
+    flex: 1,
+    fontFamily: FontFamily.semibold,
+    fontSize: 13.5,
+    lineHeight: 18,
   },
 });
