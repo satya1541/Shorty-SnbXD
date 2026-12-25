@@ -126,7 +126,8 @@ export interface BackupLibraryData {
   blockedArtistIds: string[];
   blockedArtists?: ArtistRef[];
   searchHistory: SearchHistoryRow[];
-  shazamHistory: ShazamMatch[];
+  /** Deprecated legacy field retained as optional so older backups still validate & restore. */
+  shazamHistory?: ShazamMatch[];
 }
 
 export interface BackupSettingsData {
@@ -555,14 +556,13 @@ export async function createBackupPayload(
   };
 
   if (selected.includes('library')) {
-    const [songs, playlists, blockedArtistIds, blockedArtists, searchHistory, shazamHistory] =
+    const [songs, playlists, blockedArtistIds, blockedArtists, searchHistory] =
       await Promise.all([
         songDao.allSongs(),
         songDao.getPlaylists(),
         songDao.getBlockedArtistIds(),
         songDao.getBlockedArtists(),
         songDao.getSearchHistory(500),
-        songDao.getShazamHistory(500),
       ]);
 
     const playlistEntries: BackupPlaylistEntry[] = [];
@@ -584,7 +584,6 @@ export async function createBackupPayload(
       blockedArtistIds,
       blockedArtists,
       searchHistory,
-      shazamHistory,
     };
   }
 
@@ -760,7 +759,6 @@ export async function restoreBackup(
       blockedArtistIds = [],
       blockedArtists = [],
       searchHistory = [],
-      shazamHistory = [],
     } = payload.library;
 
     const validSongs = songs.filter(isValidTrack);
@@ -833,11 +831,7 @@ export async function restoreBackup(
       if (!isValidSearchHistoryRow(row)) continue;
       await songDao.addSearchQuery(row.query, row.timestamp);
     }
-
-    for (const match of shazamHistory) {
-      if (!isValidShazamMatch(match)) continue;
-      await songDao.saveShazamMatch(match);
-    }
+    // Legacy `shazamHistory` entries from older backups are intentionally ignored on restore.
   }
 
   if (selected.includes('settings') && payload.settings) {

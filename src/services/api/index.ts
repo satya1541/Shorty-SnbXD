@@ -12,4 +12,3 @@ export * from './canvas';
 export * from './sponsorBlock';
 export * from './ryd';
 export * from './scrobble';
-export * from './shazam';

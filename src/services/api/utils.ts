@@ -103,11 +103,130 @@ export function cleanText(input: string | null | undefined): string {
     .trim();
 }
 
+const YOUTUBE_LABEL_CHANNELS = new Set([
+  't series',
+  'zee music company',
+  'sony music india',
+  'yrf',
+  'yash raj films',
+  'saregama',
+  'saregama music',
+  'tips official',
+  'speed records',
+  'white hill music',
+  'jass records',
+  'saga music',
+  'times music',
+  'desi melodies',
+  'geet mp3',
+  'humble music',
+  'bang music',
+  'goldmedia',
+]);
+
+function collapseTranslitToken(tok: string): string {
+  return tok.replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u');
+}
+
+function stripArtistAffixFromTitle(plainTitle: string, primaryArtist: string): string {
+  const titleWords = plainTitle.split(/\s+/).filter(Boolean);
+  const artistWords = primaryArtist
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\u0900-\u097f]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(collapseTranslitToken);
+
+  if (artistWords.length === 0 || titleWords.length <= artistWords.length) {
+    return plainTitle;
+  }
+
+  const normWord = (w: string) =>
+    collapseTranslitToken(
+      w
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9\u0900-\u097f]/g, '')
+    );
+
+  // Exact artist prefix match (e.g. "Dhanda Nyoliwala - Do Numbari" -> "Do Numbari")
+  let prefixMatches = true;
+  for (let i = 0; i < artistWords.length; i += 1) {
+    if (normWord(titleWords[i]) !== artistWords[i]) {
+      prefixMatches = false;
+      break;
+    }
+  }
+  if (prefixMatches) {
+    const rest = titleWords.slice(artistWords.length).join(' ').replace(/^[\s\-–—:|·]+/, '').trim();
+    if (rest) return rest;
+  }
+
+  // Exact artist suffix match (e.g. "EVERY DAY BILLA SONIPAT AALA" -> "EVERY DAY")
+  let suffixMatches = true;
+  const offset = titleWords.length - artistWords.length;
+  for (let i = 0; i < artistWords.length; i += 1) {
+    if (normWord(titleWords[offset + i]) !== artistWords[i]) {
+      suffixMatches = false;
+      break;
+    }
+  }
+  if (suffixMatches) {
+    const rest = titleWords.slice(0, offset).join(' ').replace(/[\s\-–—:|·]+$/, '').trim();
+    if (rest) return rest;
+  }
+
+  return plainTitle;
+}
+
 export function stripTitleNoise(title: string): string {
   return cleanText(title)
-    .replace(/\s*[\[(](official\s*(music\s*)?video|official\s*audio|lyric\s*video|lyrics|audio|mv|hd|4k|visualizer)[\])]/gi, '')
+    .replace(
+      /\s*[\[(](official\s*(music\s*)?video|official\s*full\s*video|official\s*audio|official\s*song|full\s*(music\s*)?video|full\s*audio|full\s*song|video\s*song|lyric(al)?\s*video|lyrical|lyrics|audio|mv|hd|4k|visualizer|song|title\s*track|original\s*motion\s*picture\s*soundtrack)[\])]/gi,
+      ''
+    )
     .replace(/\s*\|\s*.*$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s\-–—:|·]+|[\s\-–—:|·]+$/g, '')
     .trim();
+}
+
+/**
+ * Builds a clean search query from track artist + title without mutating display metadata.
+ * - Drops YouTube Topic/VEVO suffixes and known record-label channel names (e.g. "T-Series").
+ * - Removes an exact duplicated artist prefix/suffix from the title (handles aa/a variants).
+ * - Never returns an empty string when title has content.
+ */
+export function buildSearchQuery(
+  artist: string | null | undefined,
+  title: string | null | undefined
+): string {
+  const plainTitle = stripTitleNoise(title ?? '').trim();
+  const rawArtist = cleanText((artist ?? '').split(',')[0] ?? '')
+    .replace(/\s*-\s*topic$/i, '')
+    .replace(/vevo$/i, '')
+    .trim();
+
+  const normArtist = rawArtist
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  const isLabel =
+    !normArtist ||
+    normArtist === 'unknown artist' ||
+    normArtist === 'various artists' ||
+    YOUTUBE_LABEL_CHANNELS.has(normArtist);
+
+  if (isLabel) {
+    return plainTitle || cleanText(title ?? '').trim();
+  }
+
+  const dedupedTitle = stripArtistAffixFromTitle(plainTitle, rawArtist);
+  return `${rawArtist} ${dedupedTitle}`.trim() || plainTitle || cleanText(title ?? '').trim();
 }
 
 export function upscaleThumbnailUrl(

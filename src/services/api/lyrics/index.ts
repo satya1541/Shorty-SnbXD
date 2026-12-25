@@ -1,9 +1,10 @@
 /**
- * 7-provider lyrics engine (B1 + B2) faithfully matching YumaPlayer:
- * betterlyrics -> youlyplus (5 mirrors) -> lrclib -> kugou -> simpmusic -> unison -> youtube.
+ * 7-provider lyrics engine:
+ * lrcred (ISRC TTML) -> youlyplus (binimum) -> betterlyrics -> unison -> lrclib -> kugou -> youtube.
  * Includes offline phonetic romanization, multi-tier translation waterfall, and AI lyric explanation.
  */
 
+import { getDisplayAppVersion } from '@/constants/version';
 import type {
   AiConfig,
   BrowseEndpoint,
@@ -13,20 +14,105 @@ import type {
   Track,
 } from '@/types/music';
 import { InnerTube } from '../innertube';
-import { cleanVideoId, fetchJsonWithTimeout, fetchWithTimeout, isValidVideoId, stripTitleNoise } from '../utils';
+import {
+  buildSearchQuery,
+  cleanVideoId,
+  fetchJsonWithTimeout,
+  fetchWithTimeout,
+  isValidVideoId,
+  scoreTrackMatch,
+  stripTitleNoise,
+} from '../utils';
 import { parseAutoLyrics } from './parsers';
 import { romanizeLyricLines } from './romanizer';
 
 export * from './parsers';
 export * from './romanizer';
 
-const YOULYPLUS_MIRRORS = [
-  'https://lyricsplus.binimum.org/',
-  'https://lyricsplus.prjktla.my.id/',
-  'https://lyricsplus.prjktla.workers.dev/',
-  'https://lyricsplus.atomix.one/',
-  'https://lyricsplus-seven.vercel.app/',
-];
+const YOULYPLUS_MIRRORS = ['https://lyricsplus.binimum.org/'];
+
+const LRCRED_BASE_URL = 'https://lrc.red/s';
+const MONOCHROME_CATALOG_SEARCH_URL = 'https://conductor.monochrome.st/catalog/search/tracks';
+const SHORTY_REPO_URL = 'https://github.com/satya1541/Shorty-SnbXD';
+const SHORTY_CONTACT_EMAIL = 'satyastudy24@gmail.com';
+
+function getLrcRedUserAgent(): string {
+  return `Shorty/${getDisplayAppVersion()} (${SHORTY_REPO_URL}; ${SHORTY_CONTACT_EMAIL})`;
+}
+
+async function resolveTrackIsrc(track: Track): Promise<string | null> {
+  const direct = track.isrc?.trim();
+  if (direct && /^[A-Z0-9]{12}$/i.test(direct)) {
+    return direct.toUpperCase();
+  }
+  const query = buildSearchQuery(track.artist, track.title);
+  if (!query) return null;
+  const data = await fetchJsonWithTimeout<{
+    tracks?: Array<{
+      title?: string;
+      artistNames?: string[];
+      artist?: string;
+      duration?: number;
+      isrc?: string | null;
+      playable?: boolean;
+    }>;
+  }>(
+    `${MONOCHROME_CATALOG_SEARCH_URL}?q=${encodeURIComponent(query)}&limit=5`,
+    {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      },
+    },
+    3_500
+  );
+  const rows = Array.isArray(data?.tracks) ? data.tracks : [];
+  let bestIsrc: string | null = null;
+  let bestScore = 0;
+  for (const row of rows) {
+    if (!row || row.playable === false || typeof row.isrc !== 'string') continue;
+    const isrc = row.isrc.trim().toUpperCase();
+    if (!/^[A-Z0-9]{12}$/.test(isrc)) continue;
+    const artist = Array.isArray(row.artistNames)
+      ? row.artistNames.map(String).join(', ')
+      : String(row.artist ?? '');
+    const durRaw = Number(row.duration ?? 0);
+    const durationSec = durRaw > 10_000 ? Math.round(durRaw / 1000) : durRaw;
+    const score = scoreTrackMatch(track, {
+      title: String(row.title ?? ''),
+      artist,
+      durationSec: durationSec > 0 ? durationSec : undefined,
+      isrc,
+    });
+    if (score >= 65 && score > bestScore) {
+      bestScore = score;
+      bestIsrc = isrc;
+    }
+  }
+  return bestIsrc;
+}
+
+async function fetchLrcRed(track: Track): Promise<string | null> {
+  const isrc = await resolveTrackIsrc(track);
+  if (!isrc) return null;
+  try {
+    const res = await fetchWithTimeout(
+      `${LRCRED_BASE_URL}/${encodeURIComponent(isrc)}.ttml`,
+      {
+        headers: {
+          'User-Agent': getLrcRedUserAgent(),
+          Accept: 'application/ttml+xml, text/xml, */*',
+        },
+      },
+      5_000
+    );
+    if (!res.ok) return null;
+    const body = (await res.text()).trim();
+    return body.startsWith('<') ? body : null;
+  } catch {
+    return null;
+  }
+}
 
 const UNISON_TRANSLATE_URL = 'https://unison.betterlyrics.org/translate';
 const GOOGLE_PRIMARY_URL = 'https://translate.googleapis.com/translate_a/single';
@@ -212,27 +298,6 @@ async function fetchKuGou(track: Track): Promise<string | null> {
   }
 }
 
-async function fetchSimpMusic(track: Track): Promise<string | null> {
-  const ytId = track.youtubeId || (track.source === 'youtube' ? track.id : null);
-  if (!ytId || !isValidVideoId(ytId)) return null;
-  const data = await fetchJsonWithTimeout<{
-    success?: boolean;
-    data?: Array<{ syncedLyrics?: string; plainLyrics?: string; duration?: number }>;
-  }>(`https://api-lyrics.simpmusic.org/v1/${encodeURIComponent(cleanVideoId(ytId))}`, {
-    headers: { Accept: 'application/json', 'User-Agent': 'SimpMusicLyrics/1.0' },
-  }, 6_000);
-  if (!data?.success || !Array.isArray(data.data) || data.data.length === 0) return null;
-
-  const targetDur = track.durationSec || 0;
-  const best =
-    targetDur > 0
-      ? [...data.data].sort(
-          (a, b) => Math.abs((a.duration ?? 0) - targetDur) - Math.abs((b.duration ?? 0) - targetDur)
-        )[0]
-      : data.data[0];
-  return best?.syncedLyrics?.trim() || best?.plainLyrics?.trim() || null;
-}
-
 async function fetchUnison(track: Track): Promise<string | null> {
   const ytId = track.youtubeId || (track.source === 'youtube' ? track.id : null);
   if (ytId && isValidVideoId(ytId)) {
@@ -273,11 +338,11 @@ async function fetchYouTubeLyrics(
 }
 
 const PROVIDER_PRIORITY: readonly LyricsProviderId[] = [
-  'betterlyrics',
+  'lrcred',
   'youlyplus',
+  'betterlyrics',
   'unison',
   'lrclib',
-  'simpmusic',
   'kugou',
   'youtube',
 ];
@@ -299,11 +364,12 @@ export async function fetchLyrics(
   if (!track?.title) return null;
 
   const providers: Record<LyricsProviderId, () => Promise<string | null>> = {
+    lrcred: () => fetchLrcRed(track),
     betterlyrics: () => fetchBetterLyrics(track),
     youlyplus: () => fetchYouLyPlus(track),
     lrclib: () => fetchLrcLib(track),
     kugou: () => fetchKuGou(track),
-    simpmusic: () => fetchSimpMusic(track),
+    simpmusic: async () => null,
     unison: () => fetchUnison(track),
     youtube: () => fetchYouTubeLyrics(track, opts.lyricsEndpoint),
     custom: async () => null,

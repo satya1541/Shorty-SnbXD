@@ -60,11 +60,11 @@ export const DEFAULT_PLAYBACK_SETTINGS: PlaybackSettings = {
   hideVideo: false,
   sponsorBlockEnabled: true,
   sponsorCategories: ['music_offtopic', 'intro', 'outro', 'sponsor', 'selfpromo'],
-  streamingQuality: 'very_high',
+  streamingQuality: 'lossless',
   playbackSpeed: 1.0,
   pitchSemitones: 0,
   permanentShuffle: false,
-  skipDisliked: true,
+  skipDisliked: false,
   preferJioSaavn: true,
 };
 
@@ -312,6 +312,14 @@ export async function getPlaybackSettings(): Promise<PlaybackSettings> {
   return {
     ...DEFAULT_PLAYBACK_SETTINGS,
     ...stored,
+    // Enforce raw playback defaults matching removed UI controls.
+    streamingQuality: 'lossless',
+    crossfadeSeconds: 0,
+    playbackSpeed: 1.0,
+    pitchSemitones: 0,
+    hideExplicit: false,
+    hideVideo: false,
+    skipDisliked: false,
     sponsorCategories: Array.isArray(stored.sponsorCategories)
       ? stored.sponsorCategories
       : DEFAULT_PLAYBACK_SETTINGS.sponsorCategories,
@@ -340,6 +348,16 @@ export async function getAudioLabSettings(): Promise<AudioLabSettings> {
   return {
     ...DEFAULT_AUDIO_LAB_SETTINGS,
     ...stored,
+    // Keep all DSP/FX detached for raw uncompressed output.
+    eqEnabled: false,
+    bassBoost: 0,
+    virtualizer: 0,
+    eightDEnabled: false,
+    reverbEnabled: false,
+    spatialEnabled: false,
+    stageEnabled: false,
+    loudnessNormalization: false,
+    crossmixEnabled: false,
     bands:
       Array.isArray(stored.bands) && stored.bands.length === DEFAULT_EQ_FREQUENCIES.length
         ? stored.bands

@@ -21,7 +21,6 @@ import {
 import { AudioProvider, useAudio } from '@/contexts/AudioContext';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
-import { VideoProvider } from '@/contexts/VideoContext';
 import { initDatabase } from '@/db';
 import { POPPINS_FONT_ASSETS } from '@/theme';
 
@@ -88,9 +87,6 @@ function ShortyShell() {
 
     if (target.host === 'tile') {
       switch (target.action) {
-        case 'recognize':
-          router.push('/recognize');
-          break;
         case 'aod':
           router.navigate('/(tabs)');
           break;
@@ -134,9 +130,7 @@ function ShortyShell() {
           <Stack.Screen name="album/[id]" />
           <Stack.Screen name="artist/[id]" />
           <Stack.Screen name="playlist/[id]" />
-          <Stack.Screen name="video" options={{ presentation: 'fullScreenModal' }} />
           <Stack.Screen name="recap" />
-          <Stack.Screen name="recognize" />
           <Stack.Screen name="login" />
           <Stack.Screen name="settings/index" />
           <Stack.Screen name="settings/audiolab" />
@@ -213,11 +207,9 @@ export default function RootLayout() {
         <ThemeProvider>
           <AuthProvider>
             <AudioProvider>
-              <VideoProvider>
-                <BackdropRecessionProvider>
-                  <ShortyShell />
-                </BackdropRecessionProvider>
-              </VideoProvider>
+              <BackdropRecessionProvider>
+                <ShortyShell />
+              </BackdropRecessionProvider>
             </AudioProvider>
           </AuthProvider>
         </ThemeProvider>

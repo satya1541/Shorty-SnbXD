@@ -34,7 +34,6 @@ import {
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { songDao } from '@/db';
-import { fetchArtistGenres } from '@/services/api';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 import type { RecapStats, Track } from '@/types/music';
@@ -68,7 +67,6 @@ export default function RecapScreen() {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<RecapStats | null>(null);
   const [genres, setGenres] = useState<Array<{ genre: string; count: number }>>([]);
-  const [genreLoading, setGenreLoading] = useState(false);
 
   const slideWidth = Math.max(280, windowWidth);
 
@@ -78,29 +76,6 @@ export default function RecapScreen() {
       const data = await songDao.getRecapStats(days);
       setStats(data);
       setGenres(data.topGenres);
-
-      // Optional iTunes genre enrichment for top artists.
-      const topArtistNames = data.topArtists.slice(0, 6).map((a) => a.artist.name).filter(Boolean);
-      if (topArtistNames.length > 0) {
-        setGenreLoading(true);
-        const settled = await Promise.allSettled(
-          topArtistNames.map((name) => fetchArtistGenres(name))
-        );
-        const counts = new Map<string, number>();
-        settled.forEach((result) => {
-          if (result.status === 'fulfilled') {
-            result.value.forEach((g) => {
-              counts.set(g, (counts.get(g) ?? 0) + 1);
-            });
-          }
-        });
-        const enriched = Array.from(counts.entries())
-          .map(([genre, count]) => ({ genre, count }))
-          .sort((a, b) => b.count - a.count)
-          .slice(0, 8);
-        setGenres(enriched);
-        setGenreLoading(false);
-      }
     } catch {
       setStats(null);
       setGenres([]);
@@ -491,9 +466,7 @@ export default function RecapScreen() {
                 </Text>
 
                 <YumaGlassCard style={styles.genreCard}>
-                  {genreLoading && genres.length === 0 ? (
-                    <YumaArcLoader size="sm" color={palette.primary} />
-                  ) : genres.length === 0 ? (
+                  {genres.length === 0 ? (
                     <Text style={[styles.rankSub, { color: palette.onSurfaceVariant }]}>
                       Play more artists to reveal your genre palette.
                     </Text>

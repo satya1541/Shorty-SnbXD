@@ -198,10 +198,12 @@ const HeroParallaxSlide = React.memo(function HeroParallaxSlide({
       <LinearGradient
         colors={[
           'transparent',
-          hexToRgba(backgroundColor, 0.42),
+          hexToRgba(backgroundColor, 0.14),
+          hexToRgba(backgroundColor, 0.44),
+          hexToRgba(backgroundColor, 0.78),
           backgroundColor,
         ]}
-        locations={[0.74, 0.9, 1]}
+        locations={[0.56, 0.72, 0.84, 0.94, 1]}
         style={StyleSheet.absoluteFill}
       />
 

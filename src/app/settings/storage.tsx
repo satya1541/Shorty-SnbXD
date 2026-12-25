@@ -10,7 +10,6 @@ import {
   Download,
   FileUp,
   FolderSearch,
-  HardDrive,
   Import,
   KeyRound,
   Library,
@@ -48,12 +47,9 @@ import {
   getPlaylistDetails,
 } from '@/services/api';
 import {
-  MAX_CACHE_BYTES,
-  clearAudioCache,
   deleteOfflineDownload,
   detectImportSource,
   exportOfflineTrackToSaf,
-  getCacheStats,
   groupTracksByFolder,
   importFromUrl,
   listOfflineDownloads,
@@ -61,7 +57,6 @@ import {
   parseM3uPlaylist,
   requestMediaPermissions,
   scanLocalAudioTracks,
-  type CacheStats,
   type ImportedTrackItem,
   type OfflineDownloadEntry,
 } from '@/services/media';
@@ -110,15 +105,6 @@ export default function StorageSettingsScreen() {
   const [folderCount, setFolderCount] = useState(0);
   const [scanning, setScanning] = useState(false);
 
-  const [cacheStats, setCacheStats] = useState<CacheStats>({
-    totalBytes: 0,
-    maxBytes: MAX_CACHE_BYTES,
-    entryCount: 0,
-    utilizationRatio: 0,
-    entries: [],
-  });
-  const [clearingCache, setClearingCache] = useState(false);
-
   const [downloads, setDownloads] = useState<OfflineDownloadEntry[]>([]);
   const [importInput, setImportInput] = useState('');
   const [importing, setImporting] = useState(false);
@@ -143,14 +129,12 @@ export default function StorageSettingsScreen() {
 
   const refreshStats = useCallback(async () => {
     try {
-      const [local, cache, offline] = await Promise.all([
+      const [local, offline] = await Promise.all([
         songDao.localSongs(),
-        getCacheStats(),
         listOfflineDownloads(),
       ]);
       setLocalCount(local.length);
       setFolderCount(groupTracksByFolder(local).length);
-      setCacheStats(cache);
       setDownloads(offline);
     } catch {
       // Non-fatal in web preview.
@@ -186,22 +170,6 @@ export default function StorageSettingsScreen() {
       setScanning(false);
     }
   }, [haptics, refreshStats, scanning, showNotice]);
-
-  const handleClearCache = useCallback(async () => {
-    if (clearingCache) return;
-    haptics.medium();
-    setClearingCache(true);
-    try {
-      await clearAudioCache();
-      await refreshStats();
-      showNotice('Audio cache cleared.');
-      haptics.confirm();
-    } catch {
-      showNotice('Failed to clear audio cache.', true);
-    } finally {
-      setClearingCache(false);
-    }
-  }, [clearingCache, haptics, refreshStats, showNotice]);
 
   const handleDeleteOffline = useCallback(
     async (trackId: string) => {
@@ -374,7 +342,7 @@ export default function StorageSettingsScreen() {
 
       if (targetCategories.includes('library')) {
         lines.push(
-          `• Library: ${summary.songCount} song${summary.songCount === 1 ? '' : 's'}, ${summary.playlistCount} playlist${summary.playlistCount === 1 ? '' : 's'}, ${summary.blockedArtistCount} blocked artist${summary.blockedArtistCount === 1 ? '' : 's'}, ${summary.searchHistoryCount} searches, ${summary.shazamHistoryCount} Shazam matches`
+          `• Library: ${summary.songCount} song${summary.songCount === 1 ? '' : 's'}, ${summary.playlistCount} playlist${summary.playlistCount === 1 ? '' : 's'}, ${summary.blockedArtistCount} blocked artist${summary.blockedArtistCount === 1 ? '' : 's'}, ${summary.searchHistoryCount} searches`
         );
       }
       if (targetCategories.includes('settings')) {
@@ -395,7 +363,6 @@ export default function StorageSettingsScreen() {
         if (summary.hasYouTubeCookie) accountParts.push('YouTube cookie');
         if (summary.hasScrobbleConfig) accountParts.push('Scrobble keys');
         if (summary.hasAiConfig) accountParts.push('AI config');
-        if (summary.hasQobuzToken) accountParts.push('Qobuz token');
         lines.push(`• Account: ${accountParts.join(', ') || 'Credentials'}`);
       }
 
@@ -544,7 +511,6 @@ export default function StorageSettingsScreen() {
   ]);
 
   const totalOfflineBytes = downloads.reduce((sum, item) => sum + (item.sizeBytes || 0), 0);
-  const cachePct = Math.min(100, Math.round(cacheStats.utilizationRatio * 100));
 
   return (
     <View style={[styles.root, { backgroundColor: palette.background }]}>
@@ -563,10 +529,10 @@ export default function StorageSettingsScreen() {
           </YumaPressable>
           <View style={styles.topTitleWrap}>
             <Text style={[styles.topTitle, { color: palette.onSurface }]}>
-              Storage, Cache & Import
+              Storage & Import
             </Text>
             <Text style={[styles.topSubtitle, { color: palette.onSurfaceVariant }]}>
-              Local music, 200 MB LRU & playlist import
+              Local music, backups & playlist import
             </Text>
           </View>
         </View>
@@ -610,45 +576,6 @@ export default function StorageSettingsScreen() {
                 }
                 showChevron={!scanning}
                 onPress={() => void handleScanLocal()}
-              />
-            </YumaSegmentGroup>
-          </View>
-
-          {/* 200 MB LRU Cache */}
-          <View style={styles.section}>
-            <SectionHeader title="Streaming Cache" subtitle="Automatic 200 MB LRU eviction" />
-            <YumaSegmentGroup>
-              <YumaGlassCard style={styles.cacheCard}>
-                <View style={styles.cacheHeader}>
-                  <View style={styles.cacheLabelRow}>
-                    <HardDrive size={18} color={palette.secondary} />
-                    <Text style={[styles.cacheTitle, { color: palette.onSurface }]}>
-                      {formatBytes(cacheStats.totalBytes)} / {formatBytes(cacheStats.maxBytes)}
-                    </Text>
-                  </View>
-                  <Text style={[styles.cacheMeta, { color: palette.secondary }]}>
-                    {cacheStats.entryCount} cached
-                  </Text>
-                </View>
-                <View style={[styles.barTrack, { backgroundColor: palette.surfaceContainerHighest }]}>
-                  <View
-                    style={[
-                      styles.barFill,
-                      {
-                        width: `${cachePct}%`,
-                        backgroundColor: cachePct > 85 ? palette.error : palette.secondary,
-                      },
-                    ]}
-                  />
-                </View>
-              </YumaGlassCard>
-
-              <YumaPreferenceRow
-                title={clearingCache ? 'Clearing Cache...' : 'Clear Audio Cache'}
-                description="Reclaim space without deleting offline downloads"
-                icon={<Trash2 size={20} color={palette.error} />}
-                iconBackgroundColor={hexToRgba(palette.error, 0.14)}
-                onPress={() => void handleClearCache()}
               />
             </YumaSegmentGroup>
           </View>

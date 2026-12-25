@@ -15,7 +15,6 @@ import {
   LayoutGrid,
   Link2,
   List,
-  Mic,
   Palette,
   Play,
   PlayCircle,
@@ -481,7 +480,7 @@ export default function SettingsIndexScreen() {
                 </Text>
                 <SettingsBentoTile
                   title="Integrations & Sync"
-                  description="AI translation, Last.fm, ListenBrainz & Cloud DB"
+                  description="YouTube Music library, likes & playlists"
                   icon={<Link2 size={20} color={palette.primary} />}
                   iconBg={hexToRgba(palette.primary, 0.16)}
                   watermark={<Link2 size={76} color={hexToRgba(palette.onSurface, 0.06)} />}
@@ -495,32 +494,20 @@ export default function SettingsIndexScreen() {
                 </Text>
                 <SettingsBentoTile
                   title="Appearance"
-                  description="Themes, splash constellation, slider & visual styles"
+                  description="Theme, OLED, ambient backgrounds & motion"
                   icon={<Palette size={20} color={palette.tertiary} />}
                   iconBg={hexToRgba(palette.tertiary, 0.16)}
                   watermark={<Palette size={76} color={hexToRgba(palette.onSurface, 0.06)} />}
                   onPress={() => open('/settings/appearance')}
                 />
-                <View style={styles.bentoRow}>
-                  <SettingsBentoTile
-                    half
-                    title="Lyrics"
-                    description="Providers, romanize & AI"
-                    icon={<Subtitles size={18} color={palette.primary} />}
-                    iconBg={hexToRgba(palette.primary, 0.16)}
-                    watermark={<Subtitles size={64} color={hexToRgba(palette.onSurface, 0.06)} />}
-                    onPress={() => open('/settings/lyrics')}
-                  />
-                  <SettingsBentoTile
-                    half
-                    title="Listening Stats"
-                    description="Top songs, artists & recap"
-                    icon={<BarChart3 size={18} color={palette.secondary} />}
-                    iconBg={hexToRgba(palette.secondary, 0.16)}
-                    watermark={<BarChart3 size={64} color={hexToRgba(palette.onSurface, 0.06)} />}
-                    onPress={() => open('/recap')}
-                  />
-                </View>
+                <SettingsBentoTile
+                  title="Lyrics"
+                  description="Timing, romanization & live provider status"
+                  icon={<Subtitles size={20} color={palette.primary} />}
+                  iconBg={hexToRgba(palette.primary, 0.16)}
+                  watermark={<Subtitles size={76} color={hexToRgba(palette.onSurface, 0.06)} />}
+                  onPress={() => open('/settings/lyrics')}
+                />
               </View>
 
               <View style={styles.bentoSection}>
@@ -529,7 +516,7 @@ export default function SettingsIndexScreen() {
                 </Text>
                 <SettingsBentoTile
                   title="Player and audio"
-                  description="Audio quality, crossfade, SponsorBlock & playback"
+                  description="Lossless quality, gapless, automix & SponsorBlock"
                   icon={<PlayCircle size={20} color={palette.secondary} />}
                   iconBg={hexToRgba(palette.secondary, 0.16)}
                   watermark={<PlayCircle size={76} color={hexToRgba(palette.onSurface, 0.06)} />}
@@ -539,8 +526,8 @@ export default function SettingsIndexScreen() {
                   <SettingsBentoTile
                     half
                     title="Audio Lab"
-                    description="Equalizer, spatial & FLAC"
-                    badge="PRO"
+                    description="Monochrome FLAC & output"
+                    badge="RAW"
                     icon={<AudioLines size={18} color={palette.primary} />}
                     iconBg={hexToRgba(palette.primary, 0.16)}
                     watermark={<AudioLines size={64} color={hexToRgba(palette.onSurface, 0.06)} />}
@@ -548,22 +535,14 @@ export default function SettingsIndexScreen() {
                   />
                   <SettingsBentoTile
                     half
-                    title="Recognize"
-                    description="Identify playing music"
-                    icon={<Mic size={18} color={palette.tertiary} />}
-                    iconBg={hexToRgba(palette.tertiary, 0.16)}
-                    watermark={<Mic size={64} color={hexToRgba(palette.onSurface, 0.06)} />}
-                    onPress={() => open('/recognize')}
+                    title="Storage & Backup"
+                    description="Scan, downloads & backup"
+                    icon={<Database size={18} color={palette.secondary} />}
+                    iconBg={hexToRgba(palette.secondary, 0.16)}
+                    watermark={<Database size={64} color={hexToRgba(palette.onSurface, 0.06)} />}
+                    onPress={() => open('/settings/storage')}
                   />
                 </View>
-                <SettingsBentoTile
-                  title="Storage & Backup"
-                  description="Local scan, LRU cache, offline downloads & import"
-                  icon={<Database size={20} color={palette.secondary} />}
-                  iconBg={hexToRgba(palette.secondary, 0.16)}
-                  watermark={<Database size={76} color={hexToRgba(palette.onSurface, 0.06)} />}
-                  onPress={() => open('/settings/storage')}
-                />
               </View>
             </>
           ) : (
@@ -573,15 +552,15 @@ export default function SettingsIndexScreen() {
                 <YumaSegmentGroup>
                   <YumaPreferenceRow
                     title="AudioLab & Lossless"
-                    description="10-band EQ, AudioFX, Crossmix, FLAC & USB DAC"
+                    description="Monochrome FLAC & bit-perfect output routing"
                     icon={<AudioLines size={22} color={palette.primary} />}
                     showChevron
-                    badge="Pro"
+                    badge="Raw"
                     onPress={() => open('/settings/audiolab')}
                   />
                   <YumaPreferenceRow
                     title="Playback & Queue"
-                    description="Crossfade, gapless, quality, speed & SponsorBlock"
+                    description="Lossless quality, gapless, automix & SponsorBlock"
                     icon={<PlayCircle size={22} color={palette.secondary} />}
                     iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
                     showChevron
@@ -591,19 +570,19 @@ export default function SettingsIndexScreen() {
               </View>
 
               <View style={styles.section}>
-                <SectionHeader title="Experience & AI" />
+                <SectionHeader title="Experience & Lyrics" />
                 <YumaSegmentGroup>
                   <YumaPreferenceRow
                     title="Appearance & Motion"
-                    description="Theme, OLED, splash constellation, slider & motion"
+                    description="Theme, OLED, ambient backgrounds & motion"
                     icon={<Palette size={22} color={palette.tertiary} />}
                     iconBackgroundColor={hexToRgba(palette.tertiary, 0.14)}
                     showChevron
                     onPress={() => open('/settings/appearance')}
                   />
                   <YumaPreferenceRow
-                    title="Lyrics & AI"
-                    description="7-provider waterfall, romanization & BYO-Key AI"
+                    title="Lyrics"
+                    description="Timing, romanization & live provider status"
                     icon={<Subtitles size={22} color={palette.primary} />}
                     showChevron
                     onPress={() => open('/settings/lyrics')}
@@ -615,8 +594,8 @@ export default function SettingsIndexScreen() {
                 <SectionHeader title="Library & Connections" />
                 <YumaSegmentGroup>
                   <YumaPreferenceRow
-                    title="Storage, Cache & Import"
-                    description="Local scan, 200 MB LRU cache, offline & playlist import"
+                    title="Storage & Import"
+                    description="Local scan, downloads, backup & playlist import"
                     icon={<Database size={22} color={palette.secondary} />}
                     iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
                     showChevron
@@ -624,32 +603,11 @@ export default function SettingsIndexScreen() {
                   />
                   <YumaPreferenceRow
                     title="Integrations & Sync"
-                    description="Last.fm, Libre.fm, ListenBrainz & Cloud DB"
+                    description="YouTube Music library, likes & playlists"
                     icon={<Link2 size={22} color={palette.tertiary} />}
                     iconBackgroundColor={hexToRgba(palette.tertiary, 0.14)}
                     showChevron
                     onPress={() => open('/settings/integrations')}
-                  />
-                </YumaSegmentGroup>
-              </View>
-
-              <View style={styles.section}>
-                <SectionHeader title="Discover" />
-                <YumaSegmentGroup>
-                  <YumaPreferenceRow
-                    title="Music Recognition"
-                    description="Identify songs playing around you"
-                    icon={<Mic size={22} color={palette.primary} />}
-                    showChevron
-                    onPress={() => open('/recognize')}
-                  />
-                  <YumaPreferenceRow
-                    title="Your Recap"
-                    description="Swipeable 30d, 90d & yearly listening story"
-                    icon={<BarChart3 size={22} color={palette.secondary} />}
-                    iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
-                    showChevron
-                    onPress={() => open('/recap')}
                   />
                 </YumaSegmentGroup>
               </View>

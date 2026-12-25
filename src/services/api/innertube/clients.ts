@@ -78,14 +78,14 @@ export const INNERTUBE_CLIENTS: Record<InnerTubeClientKey, InnerTubeClientProfil
   VISIONOS: {
     key: 'VISIONOS',
     clientName: 'VISIONOS',
-    clientVersion: '0.1',
+    clientVersion: '1.02',
     clientId: '101',
     userAgent:
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
     osName: 'visionOS',
-    osVersion: '1.3.21O771',
+    osVersion: '26.5.23O471',
     deviceMake: 'Apple',
-    deviceModel: 'RealityDevice14,1',
+    deviceModel: 'RealityDevice17,1',
     friendlyName: 'visionOS',
     loginSupported: false,
     loginRequired: false,
@@ -541,7 +541,8 @@ export function buildClientContext(
   }
 ): Record<string, unknown> {
   const locale = opts?.locale ?? DEFAULT_LOCALE;
-  const visitorData = opts?.visitorData ?? authState.visitorData;
+  const visitorData =
+    opts?.visitorData !== undefined ? opts.visitorData : authState.visitorData;
   const includeLogin = opts?.includeLogin ?? true;
   const dataSyncId =
     includeLogin && client.loginSupported ? opts?.dataSyncId ?? authState.dataSyncId : null;
@@ -579,6 +580,7 @@ export function buildClientHeaders(
     setLogin?: boolean;
     visitorData?: string | null;
     cookie?: string | null;
+    minimalHeaders?: boolean;
   }
 ): Record<string, string> {
   const origin = getClientOrigin(client);
@@ -586,6 +588,20 @@ export function buildClientHeaders(
   const cookie = opts?.cookie !== undefined ? opts.cookie : authState.cookie;
   const visitorData = opts?.visitorData !== undefined ? opts.visitorData : authState.visitorData;
   const setLogin = opts?.setLogin ?? true;
+
+  if (opts?.minimalHeaders) {
+    const minimal: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'User-Agent': client.userAgent,
+      'X-YouTube-Client-Name': client.clientId,
+      'X-YouTube-Client-Version': client.clientVersion,
+      Origin: origin,
+    };
+    if (visitorData) {
+      minimal['X-Goog-Visitor-Id'] = visitorData;
+    }
+    return minimal;
+  }
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',

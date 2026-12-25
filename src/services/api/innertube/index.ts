@@ -65,14 +65,18 @@ const SEARCH_FILTER_PARAMS: Record<InnerTubeSearchFilter, string> = {
 
 const VISITOR_TTL_MS = 24 * 60 * 60 * 1000;
 const CLIENT_HTTP400_COOLDOWN_MS = 10 * 60 * 1000;
+const VISIONOS_HTTP400_COOLDOWN_MS = 60 * 1000;
 const CLIENT_LOGIN_COOLDOWN_MS = 2 * 60 * 1000;
 const CLIENT_UNPLAYABLE_COOLDOWN_MS = 10 * 60 * 1000;
-const STREAM_MISS_TTL_MS = 60 * 1000;
+const STREAM_MISS_TTL_MS = 15 * 1000;
 const PRIMARY_STREAM_CLIENTS: readonly InnerTubeClientKey[] = ['VISIONOS'];
 
 let cachedVisitorData: string | null = null;
 let visitorDataExpiresAt = 0;
 let visitorDataInFlight: Promise<string> | null = null;
+let cachedAnonVisitorData: string | null = null;
+let anonVisitorDataExpiresAt = 0;
+let anonVisitorDataInFlight: Promise<string> | null = null;
 let lastSuccessfulClient: InnerTubeClientKey | null = null;
 let lastAuthCookieSnapshot: string | null = null;
 let activeLocale: InnerTubeLocale = { ...DEFAULT_LOCALE };
@@ -120,7 +124,11 @@ function markClientFailure(
   reason: string = ''
 ): void {
   if (httpStatus === 400 || httpStatus === 403) {
-    clientCooldownUntil.set(key, Date.now() + CLIENT_HTTP400_COOLDOWN_MS);
+    const cooldownMs =
+      key === 'VISIONOS' && httpStatus === 400
+        ? VISIONOS_HTTP400_COOLDOWN_MS
+        : CLIENT_HTTP400_COOLDOWN_MS;
+    clientCooldownUntil.set(key, Date.now() + cooldownMs);
     return;
   }
   const lowerReason = reason.toLowerCase();
@@ -157,6 +165,92 @@ export function getInnerTubeLocale(): InnerTubeLocale {
   return { ...activeLocale };
 }
 
+function sanitizeErrorBody(raw: string): string {
+  const compact = raw.replace(/\s+/g, ' ').trim();
+  const redacted = compact.replace(
+    /("(?:cookie|authorization|sapisid|visitorData|access_token|token)"\s*:\s*)"[^"]*"/gi,
+    '$1"[redacted]"'
+  );
+  return redacted.slice(0, 250);
+}
+
+async function fetchAnonymousSwVisitorData(force: boolean = false): Promise<string> {
+  const now = Date.now();
+  if (!force && cachedAnonVisitorData && now < anonVisitorDataExpiresAt) {
+    return cachedAnonVisitorData;
+  }
+  if (!force && anonVisitorDataInFlight) {
+    return anonVisitorDataInFlight;
+  }
+
+  const fetchPromise = (async (): Promise<string> => {
+    try {
+      const res = await fetchWithTimeout(
+        'https://www.youtube.com/sw.js_data',
+        {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          },
+        },
+        3_500
+      );
+      if (res.ok) {
+        const text = await res.text();
+        const jsonStr = text.replace(/^\)\]\}'\s*/, '');
+        const parsed = JSON.parse(jsonStr) as unknown[];
+        const p0 = parsed?.[0] as unknown[] | undefined;
+        const p2 = p0?.[2] as unknown[] | undefined;
+        const p0b = p2?.[0] as unknown[] | undefined;
+        const p0c = p0b?.[0] as unknown[] | undefined;
+        const visitor = p0c?.[13];
+        if (typeof visitor === 'string' && visitor.length > 20) {
+          cachedAnonVisitorData = visitor;
+          anonVisitorDataExpiresAt = Date.now() + VISITOR_TTL_MS;
+          return visitor;
+        }
+      }
+    } catch {
+      // Fall through to homepage scrape
+    }
+
+    try {
+      const res = await fetchWithTimeout(
+        'https://www.youtube.com/',
+        {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          },
+        },
+        3_500
+      );
+      if (res.ok) {
+        const html = await res.text();
+        const match = html.match(/"VISITOR_DATA":"([^"]+)"/);
+        if (match?.[1] && match[1].length > 20) {
+          cachedAnonVisitorData = match[1];
+          anonVisitorDataExpiresAt = Date.now() + VISITOR_TTL_MS;
+          return match[1];
+        }
+      }
+    } catch {
+      // Keep previous cached value if any
+    }
+
+    return cachedAnonVisitorData ?? '';
+  })();
+
+  anonVisitorDataInFlight = fetchPromise;
+  try {
+    return await fetchPromise;
+  } finally {
+    if (anonVisitorDataInFlight === fetchPromise) {
+      anonVisitorDataInFlight = null;
+    }
+  }
+}
+
 async function postInnerTubeWithStatus<T = unknown>(
   clientKey: InnerTubeClientKey,
   endpoint: string,
@@ -166,19 +260,28 @@ async function postInnerTubeWithStatus<T = unknown>(
     setLogin?: boolean;
     embedVideoId?: string | null;
     signal?: AbortSignal;
+    localeOverride?: InnerTubeLocale;
+    visitorDataOverride?: string | null;
+    minimalHeaders?: boolean;
   }
-): Promise<{ status: number; data: T | null }> {
+): Promise<{ status: number; data: T | null; errorBody?: string }> {
   const client = INNERTUBE_CLIENTS[clientKey];
   if (!client) return { status: 0, data: null };
   const auth = getInnerTubeAuth();
   const setLogin = opts?.setLogin ?? (client.loginSupported && hasLoginCookie(auth.cookie));
+  const visitorData =
+    opts?.visitorDataOverride !== undefined ? opts.visitorDataOverride : auth.visitorData;
   const url = getClientApiUrl(client, endpoint);
-  const headers = buildClientHeaders(client, { setLogin, visitorData: auth.visitorData });
+  const headers = buildClientHeaders(client, {
+    setLogin,
+    visitorData,
+    minimalHeaders: opts?.minimalHeaders,
+  });
   const payload = {
     context: buildClientContext(client, {
-      locale: activeLocale,
-      visitorData: auth.visitorData,
-      dataSyncId: auth.dataSyncId,
+      locale: opts?.localeOverride ?? activeLocale,
+      visitorData,
+      dataSyncId: setLogin ? auth.dataSyncId : null,
       embedVideoId: opts?.embedVideoId,
       includeLogin: setLogin,
     }),
@@ -196,7 +299,18 @@ async function postInnerTubeWithStatus<T = unknown>(
       },
       opts?.timeoutMs ?? 9_000
     );
-    if (!res.ok) return { status: res.status, data: null };
+    if (!res.ok) {
+      let errorBody: string | undefined;
+      if (res.status === 400 || res.status === 403) {
+        try {
+          const text = await res.text();
+          if (text) errorBody = sanitizeErrorBody(text);
+        } catch {
+          // Ignore body read error
+        }
+      }
+      return { status: res.status, data: null, errorBody };
+    }
     return { status: res.status, data: (await res.json()) as T };
   } catch {
     return { status: 0, data: null };
@@ -768,21 +882,22 @@ export const InnerTube = {
 
       let hadDefinitiveFailure = false;
 
-      // VISIONOS (our fastest reliable guest client) requires visitorData to avoid bot-check errors.
-      // If missing on cold start, wait up to 1.8s (deduped) so the very first song resolves in one shot.
-      if (!cachedVisitorData && !auth.visitorData) {
+      // Fetch a clean anonymous sw.js_data visitorData for VISIONOS 1.02 (never reuse WebView
+      // login visitorData here, which can be cookie-bound and trigger HTTP 400 when loggedIn=true).
+      let anonVisitor = cachedAnonVisitorData ?? '';
+      if (!anonVisitor && !isClientCoolingDown('VISIONOS')) {
         let visTimer: ReturnType<typeof setTimeout> | null = null;
-        await Promise.race([
-          this.ensureVisitorData().catch(() => ''),
+        anonVisitor = await Promise.race([
+          fetchAnonymousSwVisitorData().catch(() => ''),
           new Promise<string>((resolve) => {
-            visTimer = setTimeout(() => resolve(''), 1_800);
+            visTimer = setTimeout(() => resolve(''), 2_200);
           }),
         ]);
         if (visTimer) clearTimeout(visTimer);
       }
 
       const refreshedAuth = getInnerTubeAuth();
-      const hasVisitor = Boolean(cachedVisitorData || refreshedAuth.visitorData);
+      const hasVisitor = Boolean(anonVisitor || cachedVisitorData || refreshedAuth.visitorData);
       const loggedIn = hasLoginCookie(refreshedAuth.cookie);
       const ladder = buildClientLadder(loggedIn).filter((clientKey) => {
         const client = INNERTUBE_CLIENTS[clientKey];
@@ -797,43 +912,68 @@ export const InnerTube = {
         const client = INNERTUBE_CLIENTS[clientKey];
         if (!client || signal.aborted) return null;
 
-        let { status: httpStatus, data } = await postInnerTubeWithStatus<Record<string, unknown>>(
+        const isVision = clientKey === 'VISIONOS';
+        let { status: httpStatus, data, errorBody } = await postInnerTubeWithStatus<Record<string, unknown>>(
           clientKey,
           'player',
-          { videoId: cleanId, contentCheckOk: true, racyCheckOk: true },
+          isVision
+            ? { videoId: cleanId }
+            : { videoId: cleanId, contentCheckOk: true, racyCheckOk: true },
           {
             timeoutMs,
-            setLogin: client.loginSupported && loggedIn,
+            setLogin: isVision ? false : client.loginSupported && loggedIn,
             embedVideoId: client.isEmbedded ? cleanId : null,
             signal,
+            ...(isVision
+              ? {
+                  localeOverride: { hl: 'en', gl: 'IN' },
+                  visitorDataOverride: anonVisitor || null,
+                  minimalHeaders: true,
+                }
+              : {}),
           }
         );
 
-        // Retry VISIONOS once with a freshly fetched visitorData on HTTP 400 (stale token edge case).
-        if (!data && httpStatus === 400 && clientKey === 'VISIONOS' && !signal.aborted) {
-          await this.ensureVisitorData(true).catch(() => '');
+        // Retry VISIONOS once with a freshly fetched anonymous visitorData on HTTP 400.
+        if (!data && httpStatus === 400 && isVision && !signal.aborted) {
+          logPlaybackDebug(
+            'INNERTUBE',
+            `VISIONOS ${cleanId}: HTTP 400 (retrying fresh visitor)`,
+            errorBody
+          );
+          const freshAnon = await fetchAnonymousSwVisitorData(true).catch(() => '');
+          if (freshAnon) anonVisitor = freshAnon;
           if (!signal.aborted) {
             const retryRes = await postInnerTubeWithStatus<Record<string, unknown>>(
               clientKey,
               'player',
-              { videoId: cleanId, contentCheckOk: true, racyCheckOk: true },
+              { videoId: cleanId },
               {
                 timeoutMs,
                 setLogin: false,
                 embedVideoId: null,
                 signal,
+                localeOverride: { hl: 'en', gl: 'IN' },
+                visitorDataOverride: freshAnon || null,
+                minimalHeaders: true,
               }
             );
             httpStatus = retryRes.status;
             data = retryRes.data;
+            errorBody = retryRes.errorBody;
           }
         }
 
         if (signal.aborted) return null;
         if (!data) {
-          logPlaybackDebug('INNERTUBE', `${clientKey} ${cleanId}: HTTP ${httpStatus || 'timeout'}`);
+          logPlaybackDebug(
+            'INNERTUBE',
+            `${clientKey} ${cleanId}: HTTP ${httpStatus || 'timeout'}`,
+            errorBody
+          );
           if (httpStatus === 400 || httpStatus === 403) {
-            hadDefinitiveFailure = true;
+            // Do not poison the video-level negative cache for HTTP 400/403 client errors;
+            // only put the failing client on cooldown so other clients/retries still work.
             markClientFailure(clientKey, httpStatus, '', hasVisitor);
           }
           return null;
@@ -842,7 +982,9 @@ export const InnerTube = {
         const status = typeof playability?.status === 'string' ? playability.status : '';
         if (status && status !== 'OK') {
           const reason = String(playability?.reason ?? '');
-          hadDefinitiveFailure = true;
+          if (status === 'UNPLAYABLE' || status === 'ERROR') {
+            hadDefinitiveFailure = true;
+          }
           logPlaybackDebug('INNERTUBE', `${clientKey} ${cleanId}: ${status}`, reason);
           markClientFailure(clientKey, httpStatus, status, hasVisitor, reason);
           return null;
@@ -1019,26 +1161,30 @@ export const InnerTube = {
         });
       };
 
-      // Primary fast wave (top 3 healthy clients in parallel, 1.8s cap, 250ms quality grace).
-      const fastWinner = await raceWave(ladder.slice(0, 3), 1_800);
-      if (fastWinner?.url) {
-        streamMissUntil.delete(dedupeKey);
-        return fastWinner;
+      // Primary single-shot VISIONOS 1.02 anonymous handshake (no 3-way parallel spam that
+      // triggers timeouts and wasted HTTP 400 / LOGIN_REQUIRED calls from ANDROID_MUSIC/IOS_MUSIC).
+      const triedVisionFirst = !isClientCoolingDown('VISIONOS');
+      if (triedVisionFirst) {
+        const visionWinner = await raceWave(['VISIONOS'], 4_500);
+        if (visionWinner?.url) {
+          streamMissUntil.delete(dedupeKey);
+          return visionWinner;
+        }
+        logPlaybackDebug(
+          'INNERTUBE',
+          `VISIONOS miss for ${cleanId}`,
+          `hasVisitor=${hasVisitor} loggedIn=${loggedIn}`
+        );
       }
-      logPlaybackDebug(
-        'INNERTUBE',
-        `wave 1 miss for ${cleanId} (${ladder.slice(0, 3).join(',')})`,
-        `hasVisitor=${hasVisitor} loggedIn=${loggedIn}`
-      );
 
-      // Avoid hammering dead/cooling clients on every track: if all primary clients are already
-      // cooling down, try at most 1 fallback wave (3 clients) instead of 9 more requests.
-      const fallbackLimit = isInnerTubeCoolingDown() ? 6 : 12;
-      const fallbackPool = ladder
-        .slice(3, fallbackLimit)
-        .filter((k) => !isClientCoolingDown(k));
+      // Fallback pool: skip VISIONOS if we already tried it, and avoid hammering dead/cooling clients.
+      const remainingPool = ladder.filter(
+        (k) => (!triedVisionFirst || k !== 'VISIONOS') && !isClientCoolingDown(k)
+      );
+      const fallbackLimit = isInnerTubeCoolingDown() ? 3 : 9;
+      const fallbackPool = remainingPool.slice(0, fallbackLimit);
       for (let i = 0; i < fallbackPool.length; i += 3) {
-        const waveWinner = await raceWave(fallbackPool.slice(i, i + 3), 1_600);
+        const waveWinner = await raceWave(fallbackPool.slice(i, i + 3), 1_800);
         if (waveWinner?.url) {
           streamMissUntil.delete(dedupeKey);
           return waveWinner;

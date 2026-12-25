@@ -1,7 +1,7 @@
 import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useSegments } from 'expo-router';
+import { router, usePathname, useSegments } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import {
   ChevronDown,
@@ -88,7 +88,6 @@ import {
 } from '@/components/yds';
 import { useAudio, useAudioProgress } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { useVideo } from '@/contexts/VideoContext';
 import { upscaleThumbnailUrl } from '@/services/api/utils';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Motion, Radius, Spacing } from '@/theme/tokens';
@@ -102,10 +101,10 @@ import { YumaKaraokeView } from './YumaKaraokeView';
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 const MINI_HEIGHT = 64;
-const MINI_ART_SIZE = 44;
-const MINI_RING_SIZE = 42;
+const MINI_ART_SIZE = 40;
+const MINI_ART_RING_SIZE = 48;
 const MINI_RING_STROKE = 2.5;
-const MINI_RING_RADIUS = (MINI_RING_SIZE - MINI_RING_STROKE) / 2;
+const MINI_RING_RADIUS = (MINI_ART_RING_SIZE - MINI_RING_STROKE) / 2;
 const MINI_RING_CIRCUMFERENCE = 2 * Math.PI * MINI_RING_RADIUS;
 
 type OverlayTab = 'none' | 'lyrics' | 'queue';
@@ -210,19 +209,15 @@ const AmbientBackdrop = React.memo(function AmbientBackdrop({
 });
 
 // ---------------------------------------------------------------------------
-// Mini-Player Play/Pause button with animated SVG circular progress ring
+// Mini-Player circular progress ring wrapping the spinning thumbnail
 // ---------------------------------------------------------------------------
 
-function MiniProgressPlayButton({
-  isPlaying,
-  isBusy,
+function MiniArtProgressRing({
   active,
-  onPress,
+  children,
 }: {
-  isPlaying: boolean;
-  isBusy: boolean;
   active: boolean;
-  onPress: () => void;
+  children: React.ReactNode;
 }) {
   const { palette } = useTheme();
   const { progressRatio } = useAudioProgress();
@@ -245,39 +240,60 @@ function MiniProgressPlayButton({
   }));
 
   return (
-    <YumaPressable
-      onPress={onPress}
-      style={styles.miniPlayWrap}
-      accessibilityRole="button"
-      accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
-    >
+    <View style={styles.miniArtRingWrap}>
       <Svg
-        width={MINI_RING_SIZE}
-        height={MINI_RING_SIZE}
+        width={MINI_ART_RING_SIZE}
+        height={MINI_ART_RING_SIZE}
         style={styles.miniRingSvg}
       >
         <Circle
-          cx={MINI_RING_SIZE / 2}
-          cy={MINI_RING_SIZE / 2}
+          cx={MINI_ART_RING_SIZE / 2}
+          cy={MINI_ART_RING_SIZE / 2}
           r={MINI_RING_RADIUS}
           stroke={hexToRgba(palette.onSurface, 0.16)}
           strokeWidth={MINI_RING_STROKE}
           fill="none"
         />
         <AnimatedCircle
-          cx={MINI_RING_SIZE / 2}
-          cy={MINI_RING_SIZE / 2}
+          cx={MINI_ART_RING_SIZE / 2}
+          cy={MINI_ART_RING_SIZE / 2}
           r={MINI_RING_RADIUS}
           stroke={palette.primary}
           strokeWidth={MINI_RING_STROKE}
           strokeLinecap="round"
           strokeDasharray={`${MINI_RING_CIRCUMFERENCE} ${MINI_RING_CIRCUMFERENCE}`}
           animatedProps={ringProps}
-          transform={`rotate(-90 ${MINI_RING_SIZE / 2} ${MINI_RING_SIZE / 2})`}
+          transform={`rotate(-90 ${MINI_ART_RING_SIZE / 2} ${MINI_ART_RING_SIZE / 2})`}
           fill="none"
         />
       </Svg>
+      {children}
+    </View>
+  );
+}
 
+// ---------------------------------------------------------------------------
+// Mini-Player Play/Pause button (clean circle — progress ring lives on art)
+// ---------------------------------------------------------------------------
+
+function MiniProgressPlayButton({
+  isPlaying,
+  isBusy,
+  onPress,
+}: {
+  isPlaying: boolean;
+  isBusy: boolean;
+  onPress: () => void;
+}) {
+  const { palette } = useTheme();
+
+  return (
+    <YumaPressable
+      onPress={onPress}
+      style={styles.miniPlayWrap}
+      accessibilityRole="button"
+      accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+    >
       <View
         style={[
           styles.miniPlayCore,
@@ -716,19 +732,133 @@ function PlayerScrubberSection({
 // Single-Line Inline Lyrics Strip (sits right ABOVE Song Title, matching YumaPlayer)
 // ---------------------------------------------------------------------------
 
-function InlineLyricsStrip({ onPress }: { onPress: () => void }) {
+const InlineSweepWord = React.memo(function InlineSweepWord({
+  word,
+  clockMs,
+  dimColor,
+  litColor,
+  reduceMotion,
+  trailingGap,
+}: {
+  word: { text: string; startMs: number; endMs: number };
+  clockMs: SharedValue<number>;
+  dimColor: string;
+  litColor: string;
+  reduceMotion: boolean;
+  trailingGap: boolean;
+}) {
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  const wordWidthSV = useSharedValue(0);
+
+  const startMs = word.startMs;
+  const endMs = Math.max(word.startMs + 60, word.endMs);
+  const durMs = Math.max(60, endMs - startMs);
+
+  const handleLayout = useCallback(
+    (e: { nativeEvent: { layout: { width: number } } }) => {
+      const w = e.nativeEvent.layout.width;
+      if (w > 0 && Math.abs(w - wordWidthSV.value) > 0.5) {
+        wordWidthSV.value = w;
+        setMeasuredWidth(w);
+      }
+    },
+    [wordWidthSV]
+  );
+
+  const sweepClipStyle = useAnimatedStyle(() => {
+    const t = clockMs.value;
+    const raw = (t - startMs) / durMs;
+    const progress = raw <= 0 ? 0 : raw >= 1 ? 1 : raw;
+    const w = wordWidthSV.value;
+    return {
+      width: w > 0 ? w * progress : progress >= 1 ? undefined : 0,
+      opacity: progress <= 0 ? 0 : 1,
+    };
+  });
+
+  const liftStyle = useAnimatedStyle(() => {
+    if (reduceMotion) return {};
+    const t = clockMs.value;
+    if (t < startMs || t > endMs + 220) {
+      return { transform: [{ translateY: 0 }] };
+    }
+    const p = Math.min(1, Math.max(0, (t - startMs) / durMs));
+    const crest = t <= endMs ? Math.sin(p * Math.PI) : Math.max(0, 1 - (t - endMs) / 220);
+    return { transform: [{ translateY: -1.5 * crest }] };
+  });
+
+  return (
+    <Animated.View
+      style={[
+        styles.inlineWordBox,
+        trailingGap ? styles.inlineWordGap : null,
+        liftStyle,
+      ]}
+    >
+      <Text
+        onLayout={handleLayout}
+        numberOfLines={1}
+        style={[styles.inlineLyricSingle, { color: dimColor }]}
+      >
+        {word.text}
+      </Text>
+      {measuredWidth > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.inlineWordOverlay, sweepClipStyle]}
+        >
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.inlineLyricSingle,
+              { color: litColor, width: measuredWidth + 2 },
+            ]}
+          >
+            {word.text}
+          </Text>
+        </Animated.View>
+      ) : null}
+    </Animated.View>
+  );
+});
+
+function InlineLyricsStrip({
+  onPress,
+  active,
+}: {
+  onPress: () => void;
+  active: boolean;
+}) {
   const { palette, appearance } = useTheme();
-  const { currentLyrics } = useAudio();
+  const { currentLyrics, isPlaying } = useAudio();
   const { positionSec } = useAudioProgress();
+  const clockMs = useSharedValue(positionSec * 1000);
+
+  const offsetMs = currentLyrics?.offsetMs ?? appearance.lyricsOffsetMs ?? 0;
+
+  useEffect(() => {
+    const targetMs = positionSec * 1000 + offsetMs;
+    if (!active || !isPlaying || appearance.reduceMotion) {
+      cancelAnimation(clockMs);
+      clockMs.value = targetMs;
+      return;
+    }
+    if (Math.abs(clockMs.value - targetMs) > 650) {
+      clockMs.value = targetMs;
+    }
+    clockMs.value = withTiming(targetMs + 250, {
+      duration: 250,
+      easing: Easing.linear,
+    });
+  }, [active, appearance.reduceMotion, clockMs, isPlaying, offsetMs, positionSec]);
 
   const activeEntry = useMemo(() => {
     const lines = currentLyrics?.lines ?? [];
     if (lines.length === 0) return null;
     if (!currentLyrics?.synced) {
       const first = lines.find((l) => l.text.trim().length > 0);
-      return first ? { key: `plain:${first.text}`, text: first.text.trim() } : null;
+      return first ? { key: `plain:${first.text}`, text: first.text.trim(), words: null } : null;
     }
-    const offsetMs = currentLyrics.offsetMs ?? appearance.lyricsOffsetMs ?? 0;
     const ms = positionSec * 1000 + offsetMs;
     let idx = 0;
     for (let i = 0; i < lines.length; i += 1) {
@@ -738,10 +868,16 @@ function InlineLyricsStrip({ onPress }: { onPress: () => void }) {
     const line = lines[idx];
     const text = line?.text?.trim();
     if (!text) return null;
-    return { key: `${line.timeMs}:${text}`, text };
-  }, [appearance.lyricsOffsetMs, currentLyrics, positionSec]);
+    const words =
+      currentLyrics.wordSynced && Array.isArray(line.words) && line.words.length > 0
+        ? line.words.filter((w) => w.text.trim().length > 0)
+        : null;
+    return { key: `${line.timeMs}:${text}`, text, words: words && words.length > 0 ? words : null };
+  }, [currentLyrics, offsetMs, positionSec]);
 
   if (!activeEntry) return null;
+
+  const dimColor = hexToRgba(palette.onSurface, 0.36);
 
   return (
     <YumaPressable
@@ -751,18 +887,42 @@ function InlineLyricsStrip({ onPress }: { onPress: () => void }) {
       accessibilityLabel="Open full lyrics"
     >
       <View style={styles.inlineLyricClip}>
-        <Animated.Text
-          key={activeEntry.key}
-          entering={
-            appearance.reduceMotion
-              ? undefined
-              : FadeInDown.duration(220).easing(Easing.out(Easing.cubic))
-          }
-          numberOfLines={1}
-          style={[styles.inlineLyricSingle, { color: palette.onSurface }]}
-        >
-          {activeEntry.text}
-        </Animated.Text>
+        {activeEntry.words ? (
+          <Animated.View
+            key={activeEntry.key}
+            entering={
+              appearance.reduceMotion
+                ? undefined
+                : FadeInDown.duration(220).easing(Easing.out(Easing.cubic))
+            }
+            style={styles.inlineWordRow}
+          >
+            {activeEntry.words.map((word, idx) => (
+              <InlineSweepWord
+                key={`${idx}:${word.startMs}:${word.text}`}
+                word={word}
+                clockMs={clockMs}
+                dimColor={dimColor}
+                litColor={palette.onSurface}
+                reduceMotion={appearance.reduceMotion}
+                trailingGap={idx < activeEntry.words!.length - 1}
+              />
+            ))}
+          </Animated.View>
+        ) : (
+          <Animated.Text
+            key={activeEntry.key}
+            entering={
+              appearance.reduceMotion
+                ? undefined
+                : FadeInDown.duration(220).easing(Easing.out(Easing.cubic))
+            }
+            numberOfLines={1}
+            style={[styles.inlineLyricSingle, { color: palette.onSurface }]}
+          >
+            {activeEntry.text}
+          </Animated.Text>
+        )}
       </View>
       <ChevronRight
         size={18}
@@ -1003,6 +1163,7 @@ function BufferingArcRing({ color }: { color: string }) {
 export function UnifiedPlayerSheet() {
   const { palette, appearance, isDark, haptics } = useTheme();
   const segments = useSegments();
+  const pathname = usePathname();
   const isOnTabs = segments[0] === '(tabs)' || (segments.length as number) === 0;
   const hideMiniOnRoute = segments[0] === 'video' || segments[0] === 'login';
   const insets = useSafeAreaInsets();
@@ -1037,7 +1198,6 @@ export function UnifiedPlayerSheet() {
     undoSponsorSkip,
     openTrackActions,
   } = useAudio();
-  const { switchAudioToVideo } = useVideo();
 
   const [isExpanded, setIsExpanded] = useState(false);
   const [overlayTab, setOverlayTab] = useState<OverlayTab>('none');
@@ -1282,6 +1442,18 @@ export function UnifiedPlayerSheet() {
     );
   }, [appearance.reduceMotion, clearCollapseTimer, finalizeCollapseState, progress]);
 
+  // Auto-collapse the expanded player to the mini-player whenever navigation changes route
+  // (e.g., Go to Artist, Go to Album, AudioLab & Lossless from TrackActionsSheet).
+  const lastPathnameRef = useRef(pathname);
+  useEffect(() => {
+    if (lastPathnameRef.current !== pathname) {
+      lastPathnameRef.current = pathname;
+      if (isExpanded) {
+        collapsePlayer();
+      }
+    }
+  }, [collapsePlayer, isExpanded, pathname]);
+
   const handleMiniSwipeNext = useCallback(() => {
     haptics.segmentTick();
     skipNext();
@@ -1313,18 +1485,6 @@ export function UnifiedPlayerSheet() {
       likeBurst.trigger();
     }
   }, [currentTrack?.liked, likeBurst, toggleLikeCurrent]);
-
-  const handleSwitchVideo = useCallback(async () => {
-    if (!currentTrack) return;
-    haptics.medium();
-    collapsePlayer();
-    try {
-      await switchAudioToVideo(currentTrack);
-      router.push('/video');
-    } catch {
-      // Video context handles errors
-    }
-  }, [collapsePlayer, currentTrack, haptics, switchAudioToVideo]);
 
   const handleOpenAudioLab = useCallback(() => {
     haptics.click();
@@ -1857,7 +2017,7 @@ export function UnifiedPlayerSheet() {
     ? Math.max(insets.bottom, 10) + Spacing.navBarHeight + 16
     : Math.max(insets.bottom, 12) + 12;
   const isBusy = isBuffering || isLoadingStream;
-  const badge = getQualityBadge(activeStreamSource, currentTrack);
+  const badge = getQualityBadge(activeStreamSource, currentTrack, activeStreamCodec);
   const useStaticBlur = appearance.showBlurChrome && Platform.OS === 'ios';
   const canvasUrl =
     currentCanvas?.isVideo && appearance.canvasEnabled ? currentCanvas.url : null;
@@ -1911,24 +2071,26 @@ export function UnifiedPlayerSheet() {
               ]}
             />
 
-            <Animated.View style={[styles.miniArtWrap, miniSpinStyle]}>
-              {currentTrack.thumbnailUrl ? (
-                <Image
-                  source={{ uri: currentTrack.thumbnailUrl }}
-                  style={styles.miniArt}
-                  contentFit="cover"
-                />
-              ) : (
-                <View
-                  style={[
-                    styles.miniArtFallback,
-                    { backgroundColor: palette.surfaceContainerHighest },
-                  ]}
-                >
-                  <Music2 size={18} color={palette.onSurfaceVariant} />
-                </View>
-              )}
-            </Animated.View>
+            <MiniArtProgressRing active={!isExpanded && !hideMiniOnRoute}>
+              <Animated.View style={[styles.miniArtWrap, miniSpinStyle]}>
+                {currentTrack.thumbnailUrl ? (
+                  <Image
+                    source={{ uri: currentTrack.thumbnailUrl }}
+                    style={styles.miniArt}
+                    contentFit="cover"
+                  />
+                ) : (
+                  <View
+                    style={[
+                      styles.miniArtFallback,
+                      { backgroundColor: palette.surfaceContainerHighest },
+                    ]}
+                  >
+                    <Music2 size={18} color={palette.onSurfaceVariant} />
+                  </View>
+                )}
+              </Animated.View>
+            </MiniArtProgressRing>
 
             <View style={styles.miniTextCol}>
               <Text
@@ -1960,7 +2122,6 @@ export function UnifiedPlayerSheet() {
             <MiniProgressPlayButton
               isPlaying={isPlaying}
               isBusy={isBusy}
-              active={!isExpanded && !hideMiniOnRoute}
               onPress={togglePlayPause}
             />
         </Pressable>
@@ -2159,6 +2320,7 @@ export function UnifiedPlayerSheet() {
               {appearance.inlineLyrics ? (
                 <Animated.View style={[styles.inlineLyricsWrap, chromeFadeStyle]}>
                   <InlineLyricsStrip
+                    active={isExpanded && overlayTab === 'none'}
                     onPress={() => {
                       haptics.click();
                       setOverlayTab('lyrics');
@@ -2265,7 +2427,9 @@ export function UnifiedPlayerSheet() {
                           ? 'Loading…'
                           : 'Unavailable'
                         : activeStreamSource === 'flac'
-                          ? 'FLAC  |  LOSSLESS'
+                          ? activeStreamCodec === 'aac' || activeStreamCodec === 'mp3'
+                            ? `${activeStreamCodec.toUpperCase()}  |  ${activeStreamBitrateKbps ? `${activeStreamBitrateKbps} kbps  |  ` : ''}LOSSY`
+                            : 'FLAC  |  LOSSLESS'
                           : activeStreamSource === 'jiosaavn'
                             ? `AAC  |  ${activeStreamBitrateKbps || currentTrack.bitrate || 320} kbps`
                             : activeStreamSource === 'local'
@@ -2466,22 +2630,6 @@ export function UnifiedPlayerSheet() {
             </YumaPressable>
 
             <YumaPressable
-              onPress={handleSwitchVideo}
-              style={[
-                styles.coverPillBtn,
-                {
-                  borderColor: hexToRgba(palette.onSurface, 0.25),
-                  backgroundColor: hexToRgba(palette.onSurface, 0.05),
-                },
-              ]}
-              accessibilityLabel="Switch between Cover and Video"
-            >
-              <Text style={[styles.coverPillText, { color: palette.onSurface }]}>
-                Cover
-              </Text>
-            </YumaPressable>
-
-            <YumaPressable
               onPress={() => {
                 if (overlayTab === 'queue') closeQueueDrawer();
                 else openQueueDrawer();
@@ -2562,6 +2710,12 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.34,
     shadowRadius: 16,
   },
+  miniArtRingWrap: {
+    width: MINI_ART_RING_SIZE,
+    height: MINI_ART_RING_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   miniArtWrap: {
     width: MINI_ART_SIZE,
     height: MINI_ART_SIZE,
@@ -2600,8 +2754,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   miniPlayWrap: {
-    width: MINI_RING_SIZE,
-    height: MINI_RING_SIZE,
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2609,9 +2763,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
   },
   miniPlayCore: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -3076,6 +3230,24 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.semibold,
     fontSize: 15.5,
     lineHeight: 21,
+  },
+  inlineWordRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+  },
+  inlineWordBox: {
+    position: 'relative',
+  },
+  inlineWordGap: {
+    marginRight: 4.5,
+  },
+  inlineWordOverlay: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    overflow: 'hidden',
   },
   bottomActionBar: {
     flexDirection: 'row',

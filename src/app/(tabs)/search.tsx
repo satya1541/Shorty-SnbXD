@@ -5,7 +5,6 @@ import {
   ArrowUpLeft,
   Clock,
   Globe,
-  Mic,
   MoreVertical,
   Music,
   Music2,
@@ -683,18 +682,6 @@ export default function SearchScreen() {
               <Globe size={17} color={palette.onSurface} />
             </YumaPressable>
           )}
-          <YumaPressable
-            onPress={() => router.push('/recognize')}
-            hitSlop={6}
-            style={[
-              styles.micBtn,
-              { backgroundColor: hexToRgba(palette.primary, 0.16) },
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Identify song with Shazam"
-          >
-            <Mic size={17} color={palette.primary} />
-          </YumaPressable>
         </YumaGlassCard>
 
         {/* Explore | Suggestions Segmented Tabs when not showing results (video 00:46, 01:25) */}
@@ -1215,13 +1202,6 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  micBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },

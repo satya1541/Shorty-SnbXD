@@ -6,7 +6,6 @@ import type {
   LyricsData,
   Playlist,
   RecapStats,
-  ShazamMatch,
   Track,
 } from '@/types/music';
 
@@ -16,7 +15,6 @@ import {
   rowToArtistRef,
   rowToLyrics,
   rowToPlaylist,
-  rowToShazamMatch,
   rowToTrack,
   rowToTrackAnalysis,
   serializeArtists,
@@ -26,7 +24,6 @@ import {
   type LyricsRow,
   type PlaylistRow,
   type SearchHistoryRow,
-  type ShazamHistoryRow,
   type SongRow,
   type TrackAnalysis,
   type TrackAnalysisRow,
@@ -832,52 +829,6 @@ export async function clearSearchHistory(db?: SQLiteDatabase): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Shazam History
-// ---------------------------------------------------------------------------
-
-export async function saveShazamMatch(match: ShazamMatch, db?: SQLiteDatabase): Promise<void> {
-  const conn = await ensureDb(db);
-  await conn.runAsync(
-    `INSERT INTO shazam_history (
-      id, title, artist, album, thumbnail_url, youtube_id, matched_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      title = excluded.title,
-      artist = excluded.artist,
-      album = excluded.album,
-      thumbnail_url = excluded.thumbnail_url,
-      youtube_id = excluded.youtube_id,
-      matched_at = excluded.matched_at`,
-    [
-      match.id,
-      match.title,
-      match.artist,
-      match.album ?? null,
-      match.thumbnailUrl ?? null,
-      match.youtubeId ?? null,
-      match.matchedAt || Date.now(),
-    ]
-  );
-}
-
-export async function getShazamHistory(
-  limit: number = 50,
-  db?: SQLiteDatabase
-): Promise<ShazamMatch[]> {
-  const conn = await ensureDb(db);
-  const rows = await conn.getAllAsync<ShazamHistoryRow>(
-    'SELECT * FROM shazam_history ORDER BY matched_at DESC LIMIT ?',
-    [limit]
-  );
-  return rows.map(rowToShazamMatch);
-}
-
-export async function clearShazamHistory(db?: SQLiteDatabase): Promise<void> {
-  const conn = await ensureDb(db);
-  await conn.runAsync('DELETE FROM shazam_history');
-}
-
-// ---------------------------------------------------------------------------
 // Related-Song Graph
 // ---------------------------------------------------------------------------
 
@@ -1477,9 +1428,6 @@ export const songDao = {
   getSearchHistory,
   removeSearchQuery,
   clearSearchHistory,
-  saveShazamMatch,
-  getShazamHistory,
-  clearShazamHistory,
   relatedSongs,
   hasRelatedSongs,
   saveRelatedSongs,

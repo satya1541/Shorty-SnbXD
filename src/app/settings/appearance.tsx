@@ -4,14 +4,9 @@ import {
   Check,
   Clapperboard,
   Droplets,
-  Grid3x3,
-  Layers,
   Moon,
   RotateCcw,
-  Subtitles,
-  Sun,
   Wind,
-  Zap,
 } from 'lucide-react-native';
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -31,11 +26,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 import type {
-  DefaultOpenTab,
   HomeBackgroundStyle,
-  QuickPicksDisplayMode,
-  QuickPicksMode,
-  ScrubberStyle,
   ThemeMode,
 } from '@/types/music';
 
@@ -62,31 +53,6 @@ const BACKGROUND_STYLES: Array<{ value: HomeBackgroundStyle; label: string }> = 
   { value: 'lava', label: 'Lava' },
   { value: 'particles', label: 'Particles' },
   { value: 'aurora', label: 'Aurora' },
-];
-
-const QUICK_PICKS_MODES: Array<{ value: QuickPicksMode; label: string }> = [
-  { value: 'quick_picks', label: 'Quick Picks' },
-  { value: 'last_listen', label: 'Last Listen' },
-  { value: 'dont_show', label: 'Hidden' },
-];
-
-const QUICK_PICKS_DISPLAY: Array<{ value: QuickPicksDisplayMode; label: string }> = [
-  { value: 'carousel', label: 'Carousel' },
-  { value: 'card', label: 'Card' },
-  { value: 'list', label: 'List' },
-];
-
-const OPEN_TABS: Array<{ value: DefaultOpenTab; label: string }> = [
-  { value: 'home', label: 'Home' },
-  { value: 'search', label: 'Search' },
-  { value: 'library', label: 'Library' },
-];
-
-const SCRUBBER_STYLES: Array<{ value: ScrubberStyle; label: string }> = [
-  { value: 'stardust', label: 'Stardust' },
-  { value: 'elastic', label: 'Elastic' },
-  { value: 'squiggly', label: 'Squiggly' },
-  { value: 'hairline', label: 'Hairline' },
 ];
 
 export default function AppearanceSettingsScreen() {
@@ -219,171 +185,6 @@ export default function AppearanceSettingsScreen() {
             </YumaGlassCard>
           </View>
 
-          {/* Quick Picks Mode & Display (video 04:00) */}
-          <View style={styles.section}>
-            <SectionHeader title="Quick Picks Display" />
-            <YumaGlassCard style={styles.chipsCard}>
-              <Text style={[styles.subLabel, { color: palette.onSurfaceVariant }]}>
-                Display Style
-              </Text>
-              <View style={styles.chipWrap}>
-                {QUICK_PICKS_DISPLAY.map((opt) => (
-                  <YumaChip
-                    key={opt.value}
-                    label={opt.label}
-                    selected={appearance.quickPicksDisplayMode === opt.value}
-                    onPress={() => {
-                      haptics.selection();
-                      updateAppearance({ quickPicksDisplayMode: opt.value });
-                    }}
-                  />
-                ))}
-              </View>
-              <Text style={[styles.subLabel, { color: palette.onSurfaceVariant, marginTop: 4 }]}>
-                Data Source
-              </Text>
-              <View style={styles.chipWrap}>
-                {QUICK_PICKS_MODES.map((opt) => (
-                  <YumaChip
-                    key={opt.value}
-                    label={opt.label}
-                    selected={appearance.quickPicksMode === opt.value}
-                    onPress={() => {
-                      haptics.selection();
-                      updateAppearance({ quickPicksMode: opt.value });
-                    }}
-                  />
-                ))}
-              </View>
-            </YumaGlassCard>
-          </View>
-
-          {/* Splash Screen Intro */}
-          <View style={styles.section}>
-            <SectionHeader title="Splash Screen" />
-            <YumaSegmentGroup>
-              <YumaSwitchRow
-                title="Splash screen animation"
-                description="Show animated Shorty icon intro on launch"
-                icon={<Zap size={22} color={palette.primary} />}
-                checked={appearance.splashAnimationEnabled}
-                onCheckedChange={(checked) =>
-                  updateAppearance({ splashAnimationEnabled: checked })
-                }
-              />
-            </YumaSegmentGroup>
-          </View>
-
-          {/* Default Open Tab (video 04:00) */}
-          <View style={styles.section}>
-            <SectionHeader title="Default Open Tab" />
-            <YumaGlassCard style={styles.chipsCard}>
-              <View style={styles.chipWrap}>
-                {OPEN_TABS.map((opt) => (
-                  <YumaChip
-                    key={opt.value}
-                    label={opt.label}
-                    selected={appearance.defaultOpenTab === opt.value}
-                    onPress={() => {
-                      haptics.selection();
-                      updateAppearance({ defaultOpenTab: opt.value });
-                    }}
-                  />
-                ))}
-              </View>
-            </YumaGlassCard>
-          </View>
-
-          {/* Player Interface Toggles (video 02:34–02:39 + 04:00–04:01) */}
-          <View style={styles.section}>
-            <SectionHeader title="Player & Misc" />
-            <YumaSegmentGroup>
-              <YumaSwitchRow
-                title="Live Player Background"
-                description="Fluid animated gradient backdrop"
-                icon={<Clapperboard size={22} color={palette.primary} />}
-                checked={appearance.livePlayerBackground}
-                onCheckedChange={(checked) =>
-                  updateAppearance({ livePlayerBackground: checked })
-                }
-              />
-              <YumaSwitchRow
-                title="Codec Info Pill"
-                description="Show audio format and bitrate above controls"
-                icon={<Grid3x3 size={22} color={palette.secondary} />}
-                iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
-                checked={appearance.showCodecInfo}
-                onCheckedChange={(checked) => updateAppearance({ showCodecInfo: checked })}
-              />
-              <YumaSwitchRow
-                title="Inline Lyrics"
-                description="Show current lyric line above seekbar"
-                icon={<Subtitles size={22} color={palette.tertiary} />}
-                iconBackgroundColor={hexToRgba(palette.tertiary, 0.14)}
-                checked={appearance.inlineLyrics}
-                onCheckedChange={(checked) => updateAppearance({ inlineLyrics: checked })}
-              />
-              <YumaSwitchRow
-                title="Show home category chips"
-                description="Show mood & genre chips on Home"
-                icon={<Sun size={22} color={palette.primary} />}
-                checked={appearance.showHomeCategoryChips}
-                onCheckedChange={(checked) =>
-                  updateAppearance({ showHomeCategoryChips: checked })
-                }
-              />
-              <YumaSwitchRow
-                title="Rich carousel cards"
-                description="Show recommendations and playlists in Hero"
-                icon={<Layers size={22} color={palette.secondary} />}
-                iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
-                checked={appearance.richCarouselCards}
-                onCheckedChange={(checked) =>
-                  updateAppearance({ richCarouselCards: checked })
-                }
-              />
-              <YumaSwitchRow
-                title="Scrolling text"
-                description="Automatic marquee scrolling for long titles"
-                icon={<Wind size={22} color={palette.primary} />}
-                checked={appearance.scrollingTextEnabled}
-                onCheckedChange={(checked) =>
-                  updateAppearance({ scrollingTextEnabled: checked })
-                }
-              />
-              <YumaSwitchRow
-                title="Swipe song left/right"
-                description="Swipe tracks to queue or play next"
-                icon={<Grid3x3 size={22} color={palette.tertiary} />}
-                iconBackgroundColor={hexToRgba(palette.tertiary, 0.14)}
-                checked={appearance.swipeSongEnabled}
-                onCheckedChange={(checked) =>
-                  updateAppearance({ swipeSongEnabled: checked })
-                }
-              />
-            </YumaSegmentGroup>
-          </View>
-
-          {/* Scrubber Style */}
-          <View style={styles.section}>
-            <SectionHeader title="Player Scrubber Style" />
-            <YumaGlassCard style={styles.chipsCard}>
-              <View style={styles.chipWrap}>
-                {SCRUBBER_STYLES.map((opt) => (
-                  <YumaChip
-                    key={opt.value}
-                    label={opt.label}
-                    selected={appearance.scrubberStyle === opt.value}
-                    onPress={() => {
-                      haptics.selection();
-                      updateAppearance({ scrubberStyle: opt.value });
-                    }}
-                  />
-                ))}
-              </View>
-            </YumaGlassCard>
-          </View>
-
           {/* Effects & Accessibility */}
           <View style={styles.section}>
             <SectionHeader title="Visual Effects & Motion" />
@@ -394,24 +195,6 @@ export default function AppearanceSettingsScreen() {
                 icon={<Clapperboard size={22} color={palette.primary} />}
                 checked={appearance.canvasEnabled}
                 onCheckedChange={(checked) => updateAppearance({ canvasEnabled: checked })}
-              />
-              <YumaSwitchRow
-                title="Frosted Blur Chrome"
-                description="Static frosted blur on dock and overlays"
-                icon={<Sun size={22} color={palette.secondary} />}
-                iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
-                checked={appearance.showBlurChrome}
-                onCheckedChange={(checked) => updateAppearance({ showBlurChrome: checked })}
-              />
-              <YumaSwitchRow
-                title="Dot-Matrix Accents"
-                description="Subtle retro hardware texture highlights"
-                icon={<Grid3x3 size={22} color={palette.tertiary} />}
-                iconBackgroundColor={hexToRgba(palette.tertiary, 0.14)}
-                checked={appearance.dotMatrixAccents}
-                onCheckedChange={(checked) =>
-                  updateAppearance({ dotMatrixAccents: checked })
-                }
               />
               <YumaSwitchRow
                 title="Reduce Motion"

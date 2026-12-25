@@ -6,6 +6,7 @@ import {
   KeyRound,
   Lock,
   LogIn,
+  LogOut,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -360,9 +361,11 @@ export default function LoginScreen() {
     accounts,
     activeAccount,
     isGuest,
+    isSignedIn,
     signInWithYouTubeCookies,
     switchAccount,
     removeAccount,
+    signOut,
     continueAsGuest,
   } = useAuth();
 
@@ -578,6 +581,20 @@ export default function LoginScreen() {
     }
   }, [continueAsGuest, haptics]);
 
+  const handleLogoutPress = useCallback(async () => {
+    haptics.medium();
+    await signOut();
+    setSignedInAccount(null);
+    setAddAnotherOpen(false);
+    setStatusMessage('Logged out');
+    setErrorMessage(null);
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/');
+    }
+  }, [haptics, signOut]);
+
   const handleSwitchAccount = useCallback(
     async (accountId: string) => {
       haptics.confirm();
@@ -667,20 +684,37 @@ export default function LoginScreen() {
             </View>
           ) : null}
 
-          <YumaPressable
-            onPress={handleGuestPress}
-            style={[
-              styles.guestButton,
-              {
-                backgroundColor: hexToRgba(palette.primary, 0.16),
-                borderColor: hexToRgba(palette.primary, 0.35),
-              },
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Continue as Guest"
-          >
-            <Text style={[styles.guestButtonText, { color: palette.primary }]}>Guest</Text>
-          </YumaPressable>
+          {isSignedIn ? (
+            <YumaPressable
+              onPress={handleLogoutPress}
+              style={[
+                styles.guestButton,
+                {
+                  backgroundColor: hexToRgba(palette.error, 0.16),
+                  borderColor: hexToRgba(palette.error, 0.35),
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Log out"
+            >
+              <Text style={[styles.guestButtonText, { color: palette.error }]}>Log out</Text>
+            </YumaPressable>
+          ) : (
+            <YumaPressable
+              onPress={handleGuestPress}
+              style={[
+                styles.guestButton,
+                {
+                  backgroundColor: hexToRgba(palette.primary, 0.16),
+                  borderColor: hexToRgba(palette.primary, 0.35),
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Continue as Guest"
+            >
+              <Text style={[styles.guestButtonText, { color: palette.primary }]}>Guest</Text>
+            </YumaPressable>
+          )}
         </View>
 
         <ScrollView
@@ -965,17 +999,28 @@ export default function LoginScreen() {
             </View>
           ) : null}
 
-          {/* Continue as Guest full row */}
+          {/* Log out (when signed in) or Continue as Guest (when signed out) */}
           <View style={styles.section}>
             <YumaSegmentGroup>
-              <YumaPreferenceRow
-                title="Continue as Guest"
-                description="Stream, search, create local playlists & use AudioLab"
-                icon={<UserRound size={20} color={palette.secondary} />}
-                iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
-                showChevron
-                onPress={handleGuestPress}
-              />
+              {isSignedIn ? (
+                <YumaPreferenceRow
+                  title="Log out"
+                  description="Sign out of the active YouTube Music account"
+                  icon={<LogOut size={20} color={palette.error} />}
+                  iconBackgroundColor={hexToRgba(palette.error, 0.14)}
+                  showChevron
+                  onPress={handleLogoutPress}
+                />
+              ) : (
+                <YumaPreferenceRow
+                  title="Continue as Guest"
+                  description="Stream, search, create local playlists & use AudioLab"
+                  icon={<UserRound size={20} color={palette.secondary} />}
+                  iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
+                  showChevron
+                  onPress={handleGuestPress}
+                />
+              )}
             </YumaSegmentGroup>
           </View>
         </ScrollView>

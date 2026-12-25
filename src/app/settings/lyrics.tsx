@@ -1,19 +1,17 @@
 import { router } from 'expo-router';
 import {
   ArrowLeft,
-  CheckCircle2,
   Languages,
   Subtitles,
   Timer,
 } from 'lucide-react-native';
-import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   AnimatedHomeBackground,
   SectionHeader,
-  YumaChip,
   YumaElasticSlider,
   YumaGlassCard,
   YumaPreferenceRow,
@@ -23,87 +21,21 @@ import {
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import {
-  DEFAULT_AI_CONFIG,
-  getAiConfig,
-  updateAiConfig,
-} from '@/services/storage';
-import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
-import type { AiConfig } from '@/types/music';
 
-const LYRICS_PROVIDERS: Array<{ name: string; type: string; rank: number }> = [
-  { name: 'BetterLyrics', type: 'Word-synced TTML', rank: 1 },
-  { name: 'YouLy+', type: '5-mirror rich word sync', rank: 2 },
-  { name: 'Unison', type: 'Community synced + translations', rank: 3 },
-  { name: 'LRCLIB', type: 'Line-synced open library', rank: 4 },
-  { name: 'SimpMusic', type: 'Fast LRC fallback', rank: 5 },
-  { name: 'KuGou', type: 'KRC word-timing fallback', rank: 6 },
-  { name: 'YouTube Music', type: 'Official browse lyrics', rank: 7 },
+const LYRICS_PROVIDERS: { name: string; type: string; rank: number; status: 'full' | 'partial' }[] = [
+  { name: 'lrc.red', type: 'Word-synced TTML (by ISRC) · Live', rank: 1, status: 'full' },
+  { name: 'YouLy+', type: 'Word-synced TTML (binimum.org) · Live', rank: 2, status: 'full' },
+  { name: 'LRCLIB', type: 'Line-synced open library · Live', rank: 3, status: 'full' },
+  { name: 'BetterLyrics', type: 'Cached tracks only (401 uncached)', rank: 4, status: 'partial' },
+  { name: 'Unison', type: 'Partial (global meta lookup)', rank: 5, status: 'partial' },
+  { name: 'KuGou', type: 'Partial (global / East Asian)', rank: 6, status: 'partial' },
+  { name: 'YouTube Music', type: 'In-app InnerTube browse fallback', rank: 7, status: 'partial' },
 ];
-
-const AI_PROVIDERS: Array<{ value: AiConfig['provider']; label: string }> = [
-  { value: 'none', label: 'Off' },
-  { value: 'openai', label: 'OpenAI' },
-  { value: 'gemini', label: 'Gemini' },
-  { value: 'claude', label: 'Claude' },
-  { value: 'openrouter', label: 'OpenRouter' },
-  { value: 'custom', label: 'Custom' },
-];
-
-const DEFAULT_MODELS: Record<AiConfig['provider'], string> = {
-  none: '',
-  openai: 'gpt-4o-mini',
-  gemini: 'gemini-2.0-flash',
-  claude: 'claude-3-5-haiku-latest',
-  openrouter: 'openai/gpt-4o-mini',
-  custom: '',
-};
-
-const DEFAULT_URLS: Record<AiConfig['provider'], string> = {
-  none: '',
-  openai: 'https://api.openai.com/v1',
-  gemini: 'https://generativelanguage.googleapis.com/v1beta',
-  claude: 'https://api.anthropic.com/v1',
-  openrouter: 'https://openrouter.ai/api/v1',
-  custom: '',
-};
 
 export default function LyricsSettingsScreen() {
   const { palette, appearance, updateAppearance, haptics } = useTheme();
   const { updateLyricsOffset } = useAudio();
-
-  const [aiConfig, setAiConfigState] = useState<AiConfig>(DEFAULT_AI_CONFIG);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    getAiConfig()
-      .then((cfg) => {
-        if (active) setAiConfigState(cfg);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const flashSaved = useCallback((text: string) => {
-    setSavedNotice(text);
-    setTimeout(() => {
-      setSavedNotice((prev) => (prev === text ? null : prev));
-    }, 2000);
-  }, []);
-
-  const patchAi = useCallback(
-    async (patch: Partial<AiConfig>, notice?: string) => {
-      setAiConfigState((prev) => ({ ...prev, ...patch }));
-      const next = await updateAiConfig(patch);
-      setAiConfigState(next);
-      if (notice) flashSaved(notice);
-    },
-    [flashSaved]
-  );
 
   const offsetSeconds = appearance.lyricsOffsetMs / 1000;
 
@@ -124,31 +56,18 @@ export default function LyricsSettingsScreen() {
           </YumaPressable>
           <View style={styles.topTitleWrap}>
             <Text style={[styles.topTitle, { color: palette.onSurface }]}>
-              Lyrics & AI
+              Lyrics
             </Text>
             <Text style={[styles.topSubtitle, { color: palette.onSurfaceVariant }]}>
-              7-provider waterfall & BYO-Key translation
+              Timing, romanization & provider status
             </Text>
           </View>
         </View>
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {savedNotice ? (
-            <YumaGlassCard
-              backgroundColor={hexToRgba('#4ADE80', 0.14)}
-              borderColor={hexToRgba('#4ADE80', 0.4)}
-              style={styles.toastCard}
-            >
-              <CheckCircle2 size={16} color="#4ADE80" />
-              <Text style={[styles.toastText, { color: palette.onSurface }]}>
-                {savedNotice}
-              </Text>
-            </YumaGlassCard>
-          ) : null}
 
           {/* Timing & Display */}
           <View style={styles.section}>
@@ -203,142 +122,11 @@ export default function LyricsSettingsScreen() {
             </YumaSegmentGroup>
           </View>
 
-          {/* BYO-Key AI */}
-          <View style={styles.section}>
-            <SectionHeader
-              title="BYO-Key AI Assistant"
-              subtitle="Translate & explain lyric meanings privately"
-            />
-            <YumaSegmentGroup>
-              <YumaGlassCard style={styles.panelCard}>
-                <View style={styles.aiHeaderRow}>
-                  <Languages size={18} color={palette.primary} />
-                  <Text style={[styles.panelTitle, { color: palette.onSurface }]}>
-                    AI Provider
-                  </Text>
-                </View>
-                <View style={styles.chipWrap}>
-                  {AI_PROVIDERS.map((opt) => (
-                    <YumaChip
-                      key={opt.value}
-                      label={opt.label}
-                      selected={aiConfig.provider === opt.value}
-                      onPress={() => {
-                        haptics.selection();
-                        void patchAi(
-                          {
-                            provider: opt.value,
-                            model: aiConfig.model || DEFAULT_MODELS[opt.value],
-                            baseUrl: aiConfig.baseUrl || DEFAULT_URLS[opt.value],
-                          },
-                          opt.value === 'none' ? 'AI disabled' : `Selected ${opt.label}`
-                        );
-                      }}
-                    />
-                  ))}
-                </View>
-              </YumaGlassCard>
-
-              {aiConfig.provider !== 'none' ? (
-                <YumaGlassCard style={styles.panelCard}>
-                  <View style={styles.inputGroup}>
-                    <Text style={[styles.inputLabel, { color: palette.onSurfaceVariant }]}>
-                      API Key (stored in SecureStore)
-                    </Text>
-                    <TextInput
-                      value={aiConfig.apiKey}
-                      onChangeText={(v) => void patchAi({ apiKey: v })}
-                      placeholder="sk-..."
-                      placeholderTextColor={hexToRgba(palette.onSurfaceVariant, 0.5)}
-                      secureTextEntry
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      style={[
-                        styles.textInput,
-                        {
-                          color: palette.onSurface,
-                          borderColor: palette.outlineVariant,
-                          backgroundColor: hexToRgba(palette.surfaceContainerLowest, 0.65),
-                        },
-                      ]}
-                    />
-                  </View>
-
-                  <View style={styles.inputGroup}>
-                    <Text style={[styles.inputLabel, { color: palette.onSurfaceVariant }]}>
-                      Base URL
-                    </Text>
-                    <TextInput
-                      value={aiConfig.baseUrl}
-                      onChangeText={(v) => void patchAi({ baseUrl: v })}
-                      placeholder={DEFAULT_URLS[aiConfig.provider] || 'https://api.example.com/v1'}
-                      placeholderTextColor={hexToRgba(palette.onSurfaceVariant, 0.5)}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      style={[
-                        styles.textInput,
-                        {
-                          color: palette.onSurface,
-                          borderColor: palette.outlineVariant,
-                          backgroundColor: hexToRgba(palette.surfaceContainerLowest, 0.65),
-                        },
-                      ]}
-                    />
-                  </View>
-
-                  <View style={styles.inputGroup}>
-                    <Text style={[styles.inputLabel, { color: palette.onSurfaceVariant }]}>
-                      Model Name
-                    </Text>
-                    <TextInput
-                      value={aiConfig.model}
-                      onChangeText={(v) => void patchAi({ model: v })}
-                      placeholder={DEFAULT_MODELS[aiConfig.provider] || 'model-id'}
-                      placeholderTextColor={hexToRgba(palette.onSurfaceVariant, 0.5)}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      style={[
-                        styles.textInput,
-                        {
-                          color: palette.onSurface,
-                          borderColor: palette.outlineVariant,
-                          backgroundColor: hexToRgba(palette.surfaceContainerLowest, 0.65),
-                        },
-                      ]}
-                    />
-                  </View>
-
-                  <View style={styles.inputGroup}>
-                    <Text style={[styles.inputLabel, { color: palette.onSurfaceVariant }]}>
-                      Target Translation Language
-                    </Text>
-                    <TextInput
-                      value={aiConfig.targetLanguage}
-                      onChangeText={(v) => void patchAi({ targetLanguage: v })}
-                      placeholder="en, hi, ja, es..."
-                      placeholderTextColor={hexToRgba(palette.onSurfaceVariant, 0.5)}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      style={[
-                        styles.textInput,
-                        {
-                          color: palette.onSurface,
-                          borderColor: palette.outlineVariant,
-                          backgroundColor: hexToRgba(palette.surfaceContainerLowest, 0.65),
-                        },
-                      ]}
-                    />
-                  </View>
-                </YumaGlassCard>
-              ) : null}
-            </YumaSegmentGroup>
-          </View>
-
           {/* 7-Provider Waterfall Status */}
           <View style={styles.section}>
             <SectionHeader
               title="Lyrics Waterfall"
-              subtitle="Queried concurrently for fastest word sync"
+              subtitle="Green = fully live · Amber = partial or cached-only"
             />
             <YumaSegmentGroup>
               {LYRICS_PROVIDERS.map((p) => (
@@ -349,7 +137,12 @@ export default function LyricsSettingsScreen() {
                   icon={<Subtitles size={20} color={palette.primary} />}
                   badge={`#${p.rank}`}
                   trailing={
-                    <View style={[styles.activeDot, { backgroundColor: '#4ADE80' }]} />
+                    <View
+                      style={[
+                        styles.activeDot,
+                        { backgroundColor: p.status === 'full' ? '#4ADE80' : '#FBBF24' },
+                      ]}
+                    />
                   }
                 />
               ))}

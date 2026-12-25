@@ -10,6 +10,7 @@ import {
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -240,10 +241,16 @@ const SweepWord = React.memo(function SweepWord({
     [isBackground]
   );
 
-  const label = trailingSpace ? `${word.text} ` : word.text;
+  const label = word.text;
 
   return (
-    <Animated.View style={[styles.wordContainer, liftStyle]}>
+    <Animated.View
+      style={[
+        styles.wordContainer,
+        trailingSpace ? styles.wordGap : null,
+        liftStyle,
+      ]}
+    >
       <Text
         onLayout={handleLayout}
         numberOfLines={1}
@@ -263,7 +270,7 @@ const SweepWord = React.memo(function SweepWord({
               textStyle,
               {
                 color: litColor,
-                width: measuredWidth + 4,
+                width: measuredWidth + 2,
               },
             ]}
           >
@@ -980,6 +987,30 @@ export function YumaKaraokeView({ onClose, onOpenShareCard }: YumaKaraokeViewPro
         ) : null}
       </View>
 
+      {currentLyrics?.provider === 'lrcred' ? (
+        <View style={{ alignItems: 'center', marginBottom: 4 }}>
+          <Pressable
+            onPress={() => {
+              void Linking.openURL('https://lrc.red');
+            }}
+            accessibilityRole="link"
+            accessibilityLabel="Lyrics provided by lrc.red"
+            hitSlop={8}
+          >
+            <Text
+              style={{
+                fontFamily: FontFamily.medium,
+                fontSize: 11,
+                color: hexToRgba(palette.onSurfaceVariant, 0.78),
+                textDecorationLine: 'underline',
+              }}
+            >
+              Lyrics by lrc.red
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {/* Bottom Action Bar: Offset -/+ 0.5s | Translate | Explain with AI */}
       <View style={styles.controlsBar}>
         <View
@@ -1252,6 +1283,9 @@ const styles = StyleSheet.create({
   },
   wordContainer: {
     position: 'relative',
+  },
+  wordGap: {
+    marginRight: 6.5,
   },
   wordText: {
     fontSize: 23,

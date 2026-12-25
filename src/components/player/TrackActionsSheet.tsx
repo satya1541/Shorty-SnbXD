@@ -2,26 +2,21 @@ import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import {
-  Ban,
+  AudioLines,
   Check,
   ChevronLeft,
   Disc3,
   Download,
-  Gauge,
   Heart,
   ListMusic,
   ListPlus,
-  Moon,
   Music2,
   Palette,
   PlaySquare,
   Plus,
   Radio,
   Share2,
-  SlidersHorizontal,
-  ThumbsDown,
   User,
-  Video,
   X,
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -55,7 +50,6 @@ import {
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { useVideo } from '@/contexts/VideoContext';
 import { songDao } from '@/db';
 import { resolveStreamForTrack } from '@/services/api';
 import { downloadTrackOffline } from '@/services/media';
@@ -82,10 +76,10 @@ export function TrackActionsSheet() {
     toggleLikeCurrent,
     toggleDislikeCurrent,
     activeStreamSource,
+    activeStreamCodec,
     playbackSettings,
     audioLab,
   } = useAudio();
-  const { switchAudioToVideo } = useVideo();
 
   const [mountedTrack, setMountedTrack] = useState<Track | null>(null);
   const [playlistMode, setPlaylistMode] = useState(false);
@@ -349,18 +343,6 @@ export function TrackActionsSheet() {
     });
   }, [closeTrackActions, mountedTrack]);
 
-  const handleSwitchToVideo = useCallback(async () => {
-    if (!mountedTrack) return;
-    haptics.medium();
-    closeTrackActions();
-    try {
-      await switchAudioToVideo(mountedTrack);
-      router.push('/video');
-    } catch {
-      // Video context surfaces errors
-    }
-  }, [closeTrackActions, haptics, mountedTrack, switchAudioToVideo]);
-
   const handleBlockArtist = useCallback(async () => {
     if (!mountedTrack) return;
     haptics.reject();
@@ -393,7 +375,8 @@ export function TrackActionsSheet() {
 
   const badge = getQualityBadge(
     currentTrack?.id === mountedTrack.id ? activeStreamSource : mountedTrack.source,
-    mountedTrack
+    mountedTrack,
+    currentTrack?.id === mountedTrack.id ? activeStreamCodec : null
   );
   const hasArtistRoute = Boolean(mountedTrack.artists?.[0]?.id);
   const hasAlbumRoute = Boolean(mountedTrack.albumId);
@@ -530,21 +513,6 @@ export function TrackActionsSheet() {
                   <YumaGlassCard borderRadius={20} style={styles.customRowCard}>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.customTitle, { color: palette.onSurface }]}>
-                        Theme
-                      </Text>
-                      <Text style={[styles.customSub, { color: palette.onSurfaceVariant }]}>
-                        Current: {appearance.showBlurChrome ? 'Blur' : 'Solid'}
-                      </Text>
-                    </View>
-                    <YumaGooSwitch
-                      checked={appearance.showBlurChrome}
-                      onCheckedChange={(v) => updateAppearance({ showBlurChrome: v })}
-                    />
-                  </YumaGlassCard>
-
-                  <YumaGlassCard borderRadius={20} style={styles.customRowCard}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.customTitle, { color: palette.onSurface }]}>
                         Live Background
                       </Text>
                       <Text style={[styles.customSub, { color: palette.onSurfaceVariant }]}>
@@ -569,21 +537,6 @@ export function TrackActionsSheet() {
                     <YumaGooSwitch
                       checked={appearance.showCodecInfo}
                       onCheckedChange={(v) => updateAppearance({ showCodecInfo: v })}
-                    />
-                  </YumaGlassCard>
-
-                  <YumaGlassCard borderRadius={20} style={styles.customRowCard}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.customTitle, { color: palette.onSurface }]}>
-                        Ambient Glow
-                      </Text>
-                      <Text style={[styles.customSub, { color: palette.onSurfaceVariant }]}>
-                        Soft neon light around the player card
-                      </Text>
-                    </View>
-                    <YumaGooSwitch
-                      checked={appearance.ambientGlow}
-                      onCheckedChange={(v) => updateAppearance({ ambientGlow: v })}
                     />
                   </YumaGlassCard>
 
@@ -701,33 +654,9 @@ export function TrackActionsSheet() {
               </View>
             ) : (
               <View style={styles.groups}>
-                {/* 2×2 Bento Quick Actions Grid (video 02:32–02:33) */}
+                {/* Quick Actions Grid */}
                 <View style={styles.bentoGrid}>
                   <View style={styles.bentoRow}>
-                    <YumaPressable
-                      onPress={() => {
-                        closeTrackActions();
-                        router.push('/settings/playback');
-                      }}
-                      style={[
-                        styles.bentoCard,
-                        {
-                          backgroundColor: palette.surfaceContainerHigh,
-                          borderColor: palette.glassBorder,
-                        },
-                      ]}
-                    >
-                      <Moon size={19} color={palette.onSurface} />
-                      <View>
-                        <Text style={[styles.bentoTitle, { color: palette.onSurface }]}>
-                          Sleep Timer
-                        </Text>
-                        <Text style={[styles.bentoSub, { color: palette.onSurfaceVariant }]}>
-                          Off
-                        </Text>
-                      </View>
-                    </YumaPressable>
-
                     <YumaPressable
                       onPress={() => {
                         closeTrackActions();
@@ -741,39 +670,13 @@ export function TrackActionsSheet() {
                         },
                       ]}
                     >
-                      <SlidersHorizontal size={19} color={palette.onSurface} />
+                      <AudioLines size={19} color={palette.onSurface} />
                       <View>
                         <Text style={[styles.bentoTitle, { color: palette.onSurface }]}>
-                          Equalizer
+                          AudioLab & Lossless
                         </Text>
                         <Text style={[styles.bentoSub, { color: palette.onSurfaceVariant }]}>
-                          AudioLab DSP
-                        </Text>
-                      </View>
-                    </YumaPressable>
-                  </View>
-
-                  <View style={styles.bentoRow}>
-                    <YumaPressable
-                      onPress={() => {
-                        closeTrackActions();
-                        router.push('/settings/playback');
-                      }}
-                      style={[
-                        styles.bentoCard,
-                        {
-                          backgroundColor: palette.surfaceContainerHigh,
-                          borderColor: palette.glassBorder,
-                        },
-                      ]}
-                    >
-                      <Gauge size={19} color={palette.onSurface} />
-                      <View>
-                        <Text style={[styles.bentoTitle, { color: palette.onSurface }]}>
-                          Playback Speed
-                        </Text>
-                        <Text style={[styles.bentoSub, { color: palette.onSurfaceVariant }]}>
-                          {(playbackSettings?.playbackSpeed ?? 1).toFixed(2)}x
+                          FLAC & output
                         </Text>
                       </View>
                     </YumaPressable>
@@ -797,14 +700,14 @@ export function TrackActionsSheet() {
                           Interface & Visuals
                         </Text>
                         <Text style={[styles.bentoSub, { color: palette.onSurfaceVariant }]}>
-                          Blur, glow, codec…
+                          Background, codec, lyrics
                         </Text>
                       </View>
                     </YumaPressable>
                   </View>
                 </View>
 
-                {/* 4-Column Quick Action Icon Row (video 02:32) */}
+                {/* 3-Column Quick Action Icon Row */}
                 <View style={styles.iconStrip}>
                   <YumaPressable
                     onPress={handleShare}
@@ -814,27 +717,23 @@ export function TrackActionsSheet() {
                     <Text style={[styles.iconStripLabel, { color: palette.onSurface }]}>Share</Text>
                   </YumaPressable>
                   <YumaPressable
-                    onPress={handleToggleDislike}
-                    style={[styles.iconStripBtn, { backgroundColor: palette.surfaceContainerHigh }]}
-                  >
-                    <ThumbsDown
-                      size={18}
-                      color={dislikedState ? palette.error : palette.onSurface}
-                      fill={dislikedState ? palette.error : 'transparent'}
-                    />
-                    <Text style={[styles.iconStripLabel, { color: palette.onSurface }]}>Dislike</Text>
-                  </YumaPressable>
-                  <YumaPressable
                     onPress={handleDownloadOffline}
+                    disabled={downloadProgress !== null && !downloadDone}
                     style={[styles.iconStripBtn, { backgroundColor: palette.surfaceContainerHigh }]}
                   >
                     {downloadDone ? (
                       <Check size={18} color={palette.primary} />
+                    ) : downloadProgress !== null ? (
+                      <YumaArcLoader size="sm" color={palette.primary} />
                     ) : (
                       <Download size={18} color={palette.onSurface} />
                     )}
                     <Text style={[styles.iconStripLabel, { color: palette.onSurface }]}>
-                      {downloadDone ? 'Saved' : 'Download'}
+                      {downloadDone
+                        ? 'Saved'
+                        : downloadProgress !== null
+                          ? `${downloadProgress}%`
+                          : 'Download'}
                     </Text>
                   </YumaPressable>
                   <YumaPressable
@@ -851,6 +750,11 @@ export function TrackActionsSheet() {
                     </Text>
                   </YumaPressable>
                 </View>
+                {downloadError ? (
+                  <Text style={{ color: palette.error, fontSize: 12, textAlign: 'center' }}>
+                    {downloadError}
+                  </Text>
+                ) : null}
 
                 <YumaSegmentGroup>
                   <YumaPreferenceRow
@@ -880,46 +784,28 @@ export function TrackActionsSheet() {
                   />
                 </YumaSegmentGroup>
 
-                <YumaSegmentGroup>
-                  {hasArtistRoute ? (
-                    <YumaPreferenceRow
-                      title="Go to Artist"
-                      description={mountedTrack.artist}
-                      icon={<User size={20} color={palette.onSurface} />}
-                      showChevron
-                      onPress={handleGoToArtist}
-                    />
-                  ) : null}
-                  {hasAlbumRoute ? (
-                    <YumaPreferenceRow
-                      title="Go to Album"
-                      description={mountedTrack.albumName ?? 'View album'}
-                      icon={<Disc3 size={20} color={palette.onSurface} />}
-                      showChevron
-                      onPress={handleGoToAlbum}
-                    />
-                  ) : null}
-                  <YumaPreferenceRow
-                    title="Switch to Video"
-                    description="Watch official music video"
-                    icon={<Video size={20} color={palette.secondary} />}
-                    showChevron
-                    onPress={handleSwitchToVideo}
-                  />
-                  <YumaPreferenceRow
-                    title="Share"
-                    description="Send track link or title"
-                    icon={<Share2 size={20} color={palette.onSurface} />}
-                    onPress={handleShare}
-                  />
-                  <YumaPreferenceRow
-                    title="Block Artist"
-                    description={`Hide ${mountedTrack.artist} from mixes`}
-                    icon={<Ban size={20} color={palette.error} />}
-                    iconBackgroundColor={hexToRgba(palette.error, 0.14)}
-                    onPress={handleBlockArtist}
-                  />
-                </YumaSegmentGroup>
+                {hasArtistRoute || hasAlbumRoute ? (
+                  <YumaSegmentGroup>
+                    {hasArtistRoute ? (
+                      <YumaPreferenceRow
+                        title="Go to Artist"
+                        description={mountedTrack.artist}
+                        icon={<User size={20} color={palette.onSurface} />}
+                        showChevron
+                        onPress={handleGoToArtist}
+                      />
+                    ) : null}
+                    {hasAlbumRoute ? (
+                      <YumaPreferenceRow
+                        title="Go to Album"
+                        description={mountedTrack.albumName ?? 'View album'}
+                        icon={<Disc3 size={20} color={palette.onSurface} />}
+                        showChevron
+                        onPress={handleGoToAlbum}
+                      />
+                    ) : null}
+                  </YumaSegmentGroup>
+                ) : null}
               </View>
             )}
           </ScrollView>

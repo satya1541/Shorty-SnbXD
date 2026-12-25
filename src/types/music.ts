@@ -202,6 +202,7 @@ export interface LyricLine {
 }
 
 export type LyricsProviderId =
+  | 'lrcred'
   | 'betterlyrics'
   | 'youlyplus'
   | 'lrclib'

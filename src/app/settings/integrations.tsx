@@ -1,55 +1,31 @@
 import { router } from 'expo-router';
 import {
-  Activity,
   ArrowLeft,
   CheckCircle2,
   Clock,
-  Cloud,
   Heart,
+  Info,
   ListMusic,
   LogIn,
-  Radio,
   RefreshCw,
-  ShieldCheck,
-  Headphones,
-  Info,
   UserCheck,
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getDisplayAppVersion } from '@/constants/version';
 import {
   AnimatedHomeBackground,
   SectionHeader,
-  YumaElasticSlider,
+  YumaArcLoader,
   YumaGlassCard,
   YumaPreferenceRow,
   YumaPressable,
   YumaSegmentGroup,
-  YumaArcLoader,
-  YumaSwitchRow,
 } from '@/components/yds';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import {
-  flushPendingScrobbles,
-  getPendingScrobbles,
-  validateListenBrainzToken,
-} from '@/services/api';
-import { CLOUD_DB_CONFIG } from '@/services/auth';
-import {
-  DEFAULT_SCROBBLE_CONFIG,
-  getScrobbleConfig,
-  updateScrobbleConfig,
-} from '@/services/storage';
 import {
   getLastYtmSyncSummary,
   performFullYtmSync,
@@ -61,7 +37,6 @@ import {
 } from '@/services/ytmSync';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
-import type { ScrobbleConfig } from '@/types/music';
 
 type SyncMode = 'all' | 'liked' | 'playlists' | null;
 
@@ -90,12 +65,8 @@ function formatSyncTimestamp(timestamp: number): string {
 
 export default function IntegrationsSettingsScreen() {
   const { palette, appearance, haptics } = useTheme();
-  const { activeAccount, isSignedIn, isGuest, cloudDbConfigured } = useAuth();
+  const { activeAccount, isSignedIn, isGuest } = useAuth();
 
-  const [config, setConfig] = useState<ScrobbleConfig>(DEFAULT_SCROBBLE_CONFIG);
-  const [pendingCount, setPendingCount] = useState(0);
-  const [flushing, setFlushing] = useState(false);
-  const [validatingLb, setValidatingLb] = useState(false);
   const [syncMode, setSyncMode] = useState<SyncMode>(null);
   const [syncProgress, setSyncProgress] = useState<YtmSyncProgress | null>(null);
   const [lastSync, setLastSync] = useState<YtmSyncResult | null>(null);
@@ -110,16 +81,9 @@ export default function IntegrationsSettingsScreen() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      getScrobbleConfig(),
-      getPendingScrobbles(),
-      getLastYtmSyncSummary(),
-    ])
-      .then(([cfg, pending, summary]) => {
-        if (!active) return;
-        setConfig(cfg);
-        setPendingCount(pending.length);
-        setLastSync(summary);
+    getLastYtmSyncSummary()
+      .then((summary) => {
+        if (active) setLastSync(summary);
       })
       .catch(() => {});
     return () => {
@@ -228,53 +192,7 @@ export default function IntegrationsSettingsScreen() {
     }
   }, [ensureSignedInForSync, haptics, showNotice, syncMode]);
 
-  const patchConfig = useCallback(async (patch: Partial<ScrobbleConfig>) => {
-    setConfig((prev) => ({ ...prev, ...patch }));
-    const next = await updateScrobbleConfig(patch);
-    setConfig(next);
-  }, []);
-
-  const handleFlushQueue = useCallback(async () => {
-    if (flushing) return;
-    haptics.click();
-    setFlushing(true);
-    try {
-      const result = await flushPendingScrobbles(config);
-      setPendingCount(result.remaining);
-      showNotice(
-        result.flushed > 0
-          ? `Flushed ${result.flushed} scrobble${result.flushed === 1 ? '' : 's'} (${result.remaining} left).`
-          : `Queue checked (${result.remaining} pending).`
-      );
-      haptics.confirm();
-    } catch {
-      showNotice('Could not flush retry queue right now.');
-    } finally {
-      setFlushing(false);
-    }
-  }, [config, flushing, haptics, showNotice]);
-
-  const handleValidateListenBrainz = useCallback(async () => {
-    if (validatingLb || !config.listenBrainzToken.trim()) return;
-    haptics.click();
-    setValidatingLb(true);
-    try {
-      const res = await validateListenBrainzToken(config.listenBrainzToken);
-      if (res.valid) {
-        await patchConfig({ listenBrainzUsername: res.username ?? '' });
-        showNotice(`Verified ListenBrainz user: ${res.username ?? 'OK'}`);
-        haptics.confirm();
-      } else {
-        showNotice('Invalid ListenBrainz user token.');
-        haptics.reject();
-      }
-    } finally {
-      setValidatingLb(false);
-    }
-  }, [config.listenBrainzToken, haptics, patchConfig, showNotice, validatingLb]);
-
   const appVersion = getDisplayAppVersion();
-  const cloudReady = cloudDbConfigured || CLOUD_DB_CONFIG.configured;
 
   return (
     <View style={[styles.root, { backgroundColor: palette.background }]}>
@@ -296,7 +214,7 @@ export default function IntegrationsSettingsScreen() {
               Integrations & Sync
             </Text>
             <Text style={[styles.topSubtitle, { color: palette.onSurfaceVariant }]}>
-              YouTube Music sync, scrobbling & queue
+              YouTube Music library, likes & playlists
             </Text>
           </View>
         </View>
@@ -472,241 +390,6 @@ export default function IntegrationsSettingsScreen() {
             </YumaSegmentGroup>
           </View>
 
-          {/* Scrobbling */}
-          <View style={styles.section}>
-            <SectionHeader
-              title="Scrobbling"
-              subtitle="Track listening history across services"
-            />
-            <YumaSegmentGroup>
-              {/* Last.fm */}
-              <YumaSwitchRow
-                title="Last.fm"
-                description={
-                  config.lastFmUsername
-                    ? `Signed in as ${config.lastFmUsername}`
-                    : 'Submit plays & Now Playing status'
-                }
-                icon={<Radio size={22} color={palette.primary} />}
-                checked={config.lastFmEnabled}
-                onCheckedChange={(checked) => void patchConfig({ lastFmEnabled: checked })}
-              />
-              {config.lastFmEnabled ? (
-                <YumaGlassCard style={styles.disclosurePanel}>
-                  <TextInput
-                    value={config.lastFmApiKey}
-                    onChangeText={(v) => void patchConfig({ lastFmApiKey: v })}
-                    placeholder="Last.fm API Key"
-                    placeholderTextColor={hexToRgba(palette.onSurfaceVariant, 0.5)}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={[
-                      styles.textInput,
-                      {
-                        color: palette.onSurface,
-                        borderColor: palette.outlineVariant,
-                        backgroundColor: hexToRgba(palette.surfaceContainerLowest, 0.65),
-                      },
-                    ]}
-                  />
-                  <TextInput
-                    value={config.lastFmSecret}
-                    onChangeText={(v) => void patchConfig({ lastFmSecret: v })}
-                    placeholder="Last.fm Shared Secret"
-                    placeholderTextColor={hexToRgba(palette.onSurfaceVariant, 0.5)}
-                    secureTextEntry
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={[
-                      styles.textInput,
-                      {
-                        color: palette.onSurface,
-                        borderColor: palette.outlineVariant,
-                        backgroundColor: hexToRgba(palette.surfaceContainerLowest, 0.65),
-                      },
-                    ]}
-                  />
-                  <TextInput
-                    value={config.lastFmSessionKey}
-                    onChangeText={(v) => void patchConfig({ lastFmSessionKey: v })}
-                    placeholder="Session Key"
-                    placeholderTextColor={hexToRgba(palette.onSurfaceVariant, 0.5)}
-                    secureTextEntry
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={[
-                      styles.textInput,
-                      {
-                        color: palette.onSurface,
-                        borderColor: palette.outlineVariant,
-                        backgroundColor: hexToRgba(palette.surfaceContainerLowest, 0.65),
-                      },
-                    ]}
-                  />
-                </YumaGlassCard>
-              ) : null}
-
-              {/* Libre.fm */}
-              <YumaSwitchRow
-                title="Libre.fm"
-                description={
-                  config.libreFmUsername
-                    ? `Signed in as ${config.libreFmUsername}`
-                    : 'Open-source Audioscrobbler compatible'
-                }
-                icon={<Activity size={22} color={palette.secondary} />}
-                iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
-                checked={config.libreFmEnabled}
-                onCheckedChange={(checked) => void patchConfig({ libreFmEnabled: checked })}
-              />
-              {config.libreFmEnabled ? (
-                <YumaGlassCard style={styles.disclosurePanel}>
-                  <TextInput
-                    value={config.libreFmUsername}
-                    onChangeText={(v) => void patchConfig({ libreFmUsername: v })}
-                    placeholder="Libre.fm Username"
-                    placeholderTextColor={hexToRgba(palette.onSurfaceVariant, 0.5)}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={[
-                      styles.textInput,
-                      {
-                        color: palette.onSurface,
-                        borderColor: palette.outlineVariant,
-                        backgroundColor: hexToRgba(palette.surfaceContainerLowest, 0.65),
-                      },
-                    ]}
-                  />
-                  <TextInput
-                    value={config.libreFmSessionKey}
-                    onChangeText={(v) => void patchConfig({ libreFmSessionKey: v })}
-                    placeholder="Libre.fm Session Key"
-                    placeholderTextColor={hexToRgba(palette.onSurfaceVariant, 0.5)}
-                    secureTextEntry
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={[
-                      styles.textInput,
-                      {
-                        color: palette.onSurface,
-                        borderColor: palette.outlineVariant,
-                        backgroundColor: hexToRgba(palette.surfaceContainerLowest, 0.65),
-                      },
-                    ]}
-                  />
-                </YumaGlassCard>
-              ) : null}
-
-              {/* ListenBrainz */}
-              <YumaSwitchRow
-                title="ListenBrainz"
-                description={
-                  config.listenBrainzUsername
-                    ? `Verified: ${config.listenBrainzUsername}`
-                    : 'Submit listens with your personal user token'
-                }
-                icon={<Headphones size={22} color={palette.tertiary} />}
-                iconBackgroundColor={hexToRgba(palette.tertiary, 0.14)}
-                checked={config.listenBrainzEnabled}
-                onCheckedChange={(checked) =>
-                  void patchConfig({ listenBrainzEnabled: checked })
-                }
-              />
-              {config.listenBrainzEnabled ? (
-                <YumaGlassCard style={styles.disclosurePanel}>
-                  <TextInput
-                    value={config.listenBrainzToken}
-                    onChangeText={(v) => void patchConfig({ listenBrainzToken: v })}
-                    placeholder="ListenBrainz User Token"
-                    placeholderTextColor={hexToRgba(palette.onSurfaceVariant, 0.5)}
-                    secureTextEntry
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={[
-                      styles.textInput,
-                      {
-                        color: palette.onSurface,
-                        borderColor: palette.outlineVariant,
-                        backgroundColor: hexToRgba(palette.surfaceContainerLowest, 0.65),
-                      },
-                    ]}
-                  />
-                  <YumaPressable
-                    disabled={validatingLb || !config.listenBrainzToken.trim()}
-                    onPress={() => void handleValidateListenBrainz()}
-                    style={[
-                      styles.smallBtn,
-                      {
-                        backgroundColor: hexToRgba(palette.tertiary, 0.18),
-                        opacity: config.listenBrainzToken.trim() ? 1 : 0.5,
-                      },
-                    ]}
-                  >
-                    {validatingLb ? (
-                      <YumaArcLoader size="sm" color={palette.tertiary} />
-                    ) : (
-                      <>
-                        <ShieldCheck size={16} color={palette.tertiary} />
-                        <Text style={[styles.smallBtnText, { color: palette.tertiary }]}>
-                          Validate Token
-                        </Text>
-                      </>
-                    )}
-                  </YumaPressable>
-                </YumaGlassCard>
-              ) : null}
-
-              {/* Threshold Slider */}
-              <YumaGlassCard style={styles.sliderCard}>
-                <View style={styles.sliderHeader}>
-                  <Text style={[styles.sliderTitle, { color: palette.onSurface }]}>
-                    Scrobble Threshold
-                  </Text>
-                  <Text style={[styles.sliderValue, { color: palette.primary }]}>
-                    {config.scrobblePercent}%
-                  </Text>
-                </View>
-                <YumaElasticSlider
-                  value={config.scrobblePercent}
-                  min={20}
-                  max={90}
-                  onValueChange={(v) =>
-                    void patchConfig({ scrobblePercent: Math.round(v) })
-                  }
-                />
-              </YumaGlassCard>
-
-              {/* Flush Retry Queue */}
-              <YumaPreferenceRow
-                title={flushing ? 'Flushing Queue...' : 'Flush Retry Queue'}
-                description={`${pendingCount} offline scrobble${pendingCount === 1 ? '' : 's'} queued`}
-                icon={<RefreshCw size={20} color={palette.primary} />}
-                trailing={
-                  flushing ? <YumaArcLoader size="sm" color={palette.primary} /> : undefined
-                }
-                showChevron={!flushing}
-                onPress={() => void handleFlushQueue()}
-              />
-            </YumaSegmentGroup>
-          </View>
-
-          {/* Optional External Cloud DB */}
-          <View style={styles.section}>
-            <SectionHeader title="Optional External Cloud DB" />
-            <YumaSegmentGroup>
-              <YumaPreferenceRow
-                title={cloudReady ? 'Cloud DB Connected' : 'Local-First SQLite + YTM Sync'}
-                description={
-                  cloudReady
-                    ? `Syncing via ${CLOUD_DB_CONFIG.provider ?? 'configured provider'}`
-                    : 'Just like YumaPlayer — plug in external cloud DB anytime via CLOUD_DB_CONFIG'
-                }
-                icon={<Cloud size={20} color={palette.secondary} />}
-                iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
-              />
-            </YumaSegmentGroup>
-          </View>
-
           {/* About Shorty */}
           <View style={styles.section}>
             <SectionHeader title="About Shorty" />
@@ -718,7 +401,7 @@ export default function IntegrationsSettingsScreen() {
               />
               <YumaPreferenceRow
                 title="Inspiration & Credits"
-                description="Crafted with inspiration from YumaPlayer, Shorty & Sonorus"
+                description="Inspired by YumaPlayer, ArchiveTune & Sonorus"
                 icon={<Heart size={22} color={palette.secondary} />}
                 iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
               />

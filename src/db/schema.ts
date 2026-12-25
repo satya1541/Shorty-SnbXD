@@ -285,6 +285,7 @@ function normalizePlaylistSource(value: string): MusicSource | 'custom' {
 
 function normalizeLyricsProvider(value: string): LyricsProviderId {
   switch (value) {
+    case 'lrcred':
     case 'betterlyrics':
     case 'youlyplus':
     case 'lrclib':
@@ -292,6 +293,7 @@ function normalizeLyricsProvider(value: string): LyricsProviderId {
     case 'simpmusic':
     case 'unison':
     case 'youtube':
+    case 'custom':
       return value;
     default:
       return 'lrclib';

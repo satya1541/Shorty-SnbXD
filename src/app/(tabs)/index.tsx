@@ -1099,6 +1099,20 @@ export default function HomeScreen() {
                 </View>
               </YumaPressable>
             </View>
+
+            {/* Seamless feather dissolve into animated Home background */}
+            <LinearGradient
+              pointerEvents="none"
+              colors={[
+                palette.background,
+                hexToRgba(palette.background, 0.78),
+                hexToRgba(palette.background, 0.36),
+                hexToRgba(palette.background, 0.08),
+                'transparent',
+              ]}
+              locations={[0, 0.28, 0.58, 0.82, 1]}
+              style={styles.heroBottomFeather}
+            />
           </View>
         ) : (
           <View style={styles.topBar}>
@@ -1597,7 +1611,6 @@ export default function HomeScreen() {
         onNavigateProfile={() => router.push('/login')}
         onNavigateLibrary={() => router.push('/(tabs)/library')}
         onNavigateExplore={() => router.push('/explore')}
-        onNavigateRecognize={() => router.push('/recognize')}
         onNavigateRecap={() => router.push('/recap')}
         onNavigateSettings={() => router.push('/settings')}
       />
@@ -1621,6 +1634,14 @@ const styles = StyleSheet.create({
   heroEdgeWrapper: {
     width: '100%',
     position: 'relative',
+    overflow: 'visible',
+  },
+  heroBottomFeather: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: -96,
+    height: 96,
   },
   topBarOverlay: {
     position: 'absolute',

@@ -29,13 +29,20 @@ export interface QualityBadgeInfo {
   accent: boolean;
 }
 
-/** Computes a compact YDS source/quality badge (`FLAC` / `320k` / `YT OPUS` / `LOCAL`). */
+/** Computes a compact YDS source/quality badge (`FLAC` / `AAC` / `MP3` / `320k` / `YT OPUS` / `LOCAL`). */
 export function getQualityBadge(
   source: MusicSource | null | undefined,
-  track: Track | null | undefined
+  track: Track | null | undefined,
+  codec?: string | null
 ): QualityBadgeInfo {
   const resolved = source ?? track?.source ?? 'youtube';
   if (resolved === 'flac') {
+    if (codec === 'aac') {
+      return { label: 'AAC', accent: false };
+    }
+    if (codec === 'mp3') {
+      return { label: 'MP3', accent: false };
+    }
     return { label: 'FLAC', accent: true };
   }
   if (resolved === 'local' || track?.isLocal) {

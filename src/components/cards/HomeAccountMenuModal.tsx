@@ -5,7 +5,6 @@ import {
   Compass,
   Library,
   LogIn,
-  Mic,
   Settings,
   BarChart3,
   UserRound,
@@ -27,7 +26,6 @@ export interface HomeAccountMenuModalProps {
   onNavigateProfile: () => void;
   onNavigateLibrary: () => void;
   onNavigateExplore: () => void;
-  onNavigateRecognize: () => void;
   onNavigateRecap: () => void;
   onNavigateSettings: () => void;
 }
@@ -80,7 +78,6 @@ export function HomeAccountMenuModal({
   onNavigateProfile,
   onNavigateLibrary,
   onNavigateExplore,
-  onNavigateRecognize,
   onNavigateRecap,
   onNavigateSettings,
 }: HomeAccountMenuModalProps) {
@@ -197,17 +194,6 @@ export function HomeAccountMenuModal({
               onPress={() => {
                 onClose();
                 onNavigateRecap();
-              }}
-              textColor={palette.onSurface}
-              chevronColor={hexToRgba(palette.onSurfaceVariant, 0.6)}
-              badgeColor={palette.primary}
-            />
-            <MenuRow
-              icon={<Mic size={20} color={palette.onSurfaceVariant} />}
-              title="Identify Music"
-              onPress={() => {
-                onClose();
-                onNavigateRecognize();
               }}
               textColor={palette.onSurface}
               chevronColor={hexToRgba(palette.onSurfaceVariant, 0.6)}
