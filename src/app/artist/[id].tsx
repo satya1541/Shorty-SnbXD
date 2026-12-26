@@ -39,9 +39,26 @@ import type { Artist, Track } from '@/types/music';
 
 const BOTTOM_CLEARANCE = 168;
 
+function hasArtistContent(a: Artist | null): boolean {
+  if (!a) return false;
+  return (
+    (a.topSongs?.length ?? 0) > 0 ||
+    (a.albums?.length ?? 0) > 0 ||
+    (a.singles?.length ?? 0) > 0
+  );
+}
+
+function normArtistName(raw?: string | null): string {
+  return (raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 export default function ArtistDetailScreen() {
   const insets = useSafeAreaInsets();
-  const { id, source } = useLocalSearchParams<{ id?: string; source?: string }>();
+  const { id, name, source } = useLocalSearchParams<{
+    id?: string;
+    name?: string;
+    source?: string;
+  }>();
   const { palette, appearance, haptics } = useTheme();
   const {
     currentTrack,
@@ -63,6 +80,7 @@ export default function ArtistDetailScreen() {
 
   const loadArtist = useCallback(async () => {
     const artistId = typeof id === 'string' ? id : '';
+    const routeName = typeof name === 'string' ? name.trim() : '';
     if (!artistId) {
       setLoading(false);
       return;
@@ -72,12 +90,54 @@ export default function ArtistDetailScreen() {
       const [isBlockedNow, loaded] = await Promise.all([
         songDao.isArtistBlocked(artistId),
         (async (): Promise<Artist | null> => {
+          let primary: Artist | null = null;
           if (source === 'jiosaavn') {
-            return JioSaavn.getArtistDetails(artistId);
+            primary = await JioSaavn.getArtistDetails(artistId);
+            if (!hasArtistContent(primary)) {
+              const ytTry = await InnerTube.artist(artistId).catch(() => null);
+              if (hasArtistContent(ytTry)) return ytTry;
+              if (!primary && ytTry) primary = ytTry;
+            }
+          } else {
+            primary = await InnerTube.artist(artistId).catch(() => null);
+            if (!hasArtistContent(primary)) {
+              const saavnTry = await JioSaavn.getArtistDetails(artistId).catch(() => null);
+              if (hasArtistContent(saavnTry)) return saavnTry;
+              if (!primary && saavnTry) primary = saavnTry;
+            }
           }
-          const yt = await InnerTube.artist(artistId);
-          if (yt) return yt;
-          return JioSaavn.getArtistDetails(artistId);
+
+          if (hasArtistContent(primary)) return primary;
+
+          // Fallback by artist name when song credit browseIds point to empty/Topic channels.
+          const fallbackName =
+            routeName ||
+            (primary?.name && primary.name !== 'Unknown Artist' ? primary.name : '');
+          if (!fallbackName) return primary;
+
+          const key = normArtistName(fallbackName);
+          const ytSearch = await InnerTube.search(fallbackName, 'artists').catch(() => null);
+          const ytHits = ytSearch?.artists ?? [];
+          const ytMatch =
+            ytHits.find((a) => normArtistName(a.name) === key && a.id !== artistId) ??
+            ytHits.find((a) => a.id !== artistId) ??
+            null;
+          if (ytMatch?.id) {
+            const resolvedYt = await InnerTube.artist(ytMatch.id).catch(() => null);
+            if (hasArtistContent(resolvedYt)) return resolvedYt;
+          }
+
+          const saavnHits = await JioSaavn.searchArtists(fallbackName, 3).catch(() => []);
+          const saavnMatch =
+            saavnHits.find((a) => normArtistName(a.name) === key && a.id !== artistId) ??
+            saavnHits.find((a) => a.id !== artistId) ??
+            null;
+          if (saavnMatch?.id) {
+            const resolvedSaavn = await JioSaavn.getArtistDetails(saavnMatch.id).catch(() => null);
+            if (hasArtistContent(resolvedSaavn)) return resolvedSaavn;
+          }
+
+          return primary;
         })(),
       ]);
       setBlocked(isBlockedNow);
@@ -91,6 +151,12 @@ export default function ArtistDetailScreen() {
             name: ref.name,
             thumbnailUrl: ref.thumbnailUrl,
             source: ref.source ?? 'youtube',
+          });
+        } else if (routeName) {
+          setArtist({
+            id: artistId,
+            name: routeName,
+            source: source === 'jiosaavn' ? 'jiosaavn' : 'youtube',
           });
         }
       }
@@ -107,7 +173,7 @@ export default function ArtistDetailScreen() {
     } finally {
       setLoading(false);
     }
-  }, [id, source]);
+  }, [id, name, source]);
 
   useEffect(() => {
     void loadArtist();

@@ -20,7 +20,7 @@
   </p>
 
   <div>
-    <img src="https://img.shields.io/badge/Version-v0.1.5.13_(Build_6)-871cfb?style=for-the-badge&labelColor=111114" alt="Version v0.1.5.13" />
+    <img src="https://img.shields.io/badge/Version-v0.1.5.19_(Build_6)-871cfb?style=for-the-badge&labelColor=111114" alt="Version v0.1.5.19" />
     <img src="https://img.shields.io/badge/Expo-SDK_58-491dfa?style=for-the-badge&logo=expo&logoColor=white&labelColor=111114" alt="Expo SDK 58" />
     <img src="https://img.shields.io/badge/Platform-Android_12%2B_(arm64--v8a)-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=111114" alt="Android 12+" />
     <img src="https://img.shields.io/badge/Audio-FLAC_%7C_AAC_320k_%7C_MP3_%7C_Opus-c614fa?style=for-the-badge&labelColor=111114" alt="Audio Quality" />
@@ -133,7 +133,30 @@ No subscriptions. No ads. No forced login. Your YouTube Music session stays stri
 
 ## 📋 Release Notes
 
-### `v0.1.5.13` *(Latest OTA — `preview`, Android)*
+### `v0.1.5.19` *(Latest OTA — `preview`, Android)*
+- Added **animated GIF/WebP support** for Google / YouTube Music account profile photos (`accountPhoto`) by preserving animation (`preserveAnimation` skips `-rj` only on account DPs; album art stays crisp static JPEGs).
+- Added a one-time `-rj` strip on hydrate in `AuthContext` so already-logged-in accounts animate automatically without logging out.
+
+### `v0.1.5.18`
+- Fixed **Google / YouTube Music profile photo (DP)** parsing by adding direct `{ thumbnails: [...] }` fallback to `extractBestThumbnail()` (previously `accountPhoto` always parsed as `null`).
+- Added one-time `avatarUrl` auto-refresh on launch for already-signed-in accounts.
+
+### `v0.1.5.17`
+- Fixed **empty artist pages** by preferring exact-match artist-search `browseId` in `ArtistPickerSheet` and adding automatic YouTube Music / JioSaavn name-search fallback in `artist/[id].tsx`.
+- Fixed **Search autocomplete race condition** (stale suggestions reappearing after hitting keyboard Search) and deduplicated suggestion rows.
+
+### `v0.1.5.16`
+- Added **inline lyrics waiting dots (`• • • >`)** for intros (`≥ 1.5s`) and instrumental gaps (`≥ 5s`) above the song title, reusing the existing `clockMs` shared value with zero extra battery cost.
+
+### `v0.1.5.15`
+- Added **YumaPlayer-style shared-element player morph** (`CoverMorphLayer` + shrinking clipped backdrop + staggered chrome fade + vinyl rotation unwind) for swipe-down/expand transitions.
+- Added **tappable artist name & `Artists` bottom sheet** (`ArtistPickerSheet`) on the full player with lazy ID/avatar resolution.
+
+### `v0.1.5.14`
+- Fixed **quick-action card text overflow** in `TrackActionsSheet` (`AudioLab & Lossless` / `Interface & Visuals`).
+- Hardened **`VERSION_MODIFIER_PATTERNS`** across Vocal, Composition, Recording, Musical style, and Mix & editing categories with hard mismatch rejection (`score <= 40`) and soft preference for `original`/`studio`/`remastered`.
+
+### `v0.1.5.13`
 - Added **word-by-word animated sweep** to the inline lyrics strip right above the song title on the full player whenever word-synced lyrics are available.
 - Fixed word spacing/overlap in the full karaoke view (`YumaKaraokeView`) on Android by switching from trailing spaces to explicit `marginRight` gaps.
 
@@ -189,7 +212,7 @@ No subscriptions. No ads. No forced login. Your YouTube Music session stays stri
 | Field | Value |
 | --- | --- |
 | **Package ID** | `com.shorty.player` |
-| **Version** | `0.1.5.13` (Base APK `0.1.5`, `versionCode: 6`) |
+| **Version** | `0.1.5.19` (Base APK `0.1.5`, `versionCode: 6`) |
 | **ABI** | `arm64-v8a` |
 | **EAS Project** | `devops69/shorty` (`1c1a8d91-6c49-426f-bd6b-192784bb748d`) |
 | **OTA Channel** | `preview` (`runtimeVersion: 0.1.5`) |

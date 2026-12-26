@@ -194,6 +194,7 @@ export default function SearchScreen() {
   const [isSearching, setIsSearching] = useState(false);
 
   const searchSeqRef = useRef(0);
+  const suggestSeqRef = useRef(0);
   const suggestTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadHistory = useCallback(async () => {
@@ -251,9 +252,10 @@ export default function SearchScreen() {
     };
   }, []);
 
-  // Live autocomplete while typing
+  // Live autocomplete while typing (with sequence guard so stale responses never reappear after submit)
   useEffect(() => {
     if (suggestTimerRef.current) clearTimeout(suggestTimerRef.current);
+    const seq = ++suggestSeqRef.current;
     const trimmed = query.trim();
     if (!trimmed || engine === 'local' || trimmed === submittedQuery) {
       setSuggestions([]);
@@ -262,33 +264,53 @@ export default function SearchScreen() {
 
     suggestTimerRef.current = setTimeout(async () => {
       try {
+        let rawList: string[];
         if (engine === 'jiosaavn') {
           const auto = await JioSaavn.autocomplete(trimmed);
-          const names = Array.from(
-            new Set([
-              ...auto.songs.slice(0, 5).map((s) => s.title),
-              ...auto.artists.slice(0, 3).map((a) => a.name),
-            ])
-          ).slice(0, 8);
-          setSuggestions(names);
+          rawList = [
+            ...auto.songs.slice(0, 5).map((s) => s.title),
+            ...auto.artists.slice(0, 3).map((a) => a.name),
+          ];
         } else {
-          const list = await InnerTube.getSearchSuggestions(trimmed);
-          setSuggestions(list.slice(0, 8));
+          rawList = await InnerTube.getSearchSuggestions(trimmed);
         }
+        if (seq !== suggestSeqRef.current) return;
+        const seen = new Set<string>();
+        const deduped: string[] = [];
+        for (const item of rawList) {
+          const cleaned = item.trim();
+          const key = cleaned.toLowerCase();
+          if (!cleaned || seen.has(key)) continue;
+          seen.add(key);
+          deduped.push(cleaned);
+          if (deduped.length >= 8) break;
+        }
+        setSuggestions(deduped);
       } catch {
-        setSuggestions([]);
+        if (seq === suggestSeqRef.current) {
+          setSuggestions([]);
+        }
       }
     }, 240);
 
     return () => {
+      suggestSeqRef.current += 1;
       if (suggestTimerRef.current) clearTimeout(suggestTimerRef.current);
     };
   }, [query, engine, submittedQuery]);
 
   const executeSearch = useCallback(
     async (rawQuery: string, targetEngine: MusicSource, targetFilter: SearchTypeFilter) => {
+      // Immediately cancel any pending or in-flight autocomplete request
+      suggestSeqRef.current += 1;
+      if (suggestTimerRef.current) {
+        clearTimeout(suggestTimerRef.current);
+        suggestTimerRef.current = null;
+      }
+
       const trimmed = rawQuery.trim();
       if (!trimmed) {
+        setSuggestions([]);
         setResults(EMPTY_RESULTS);
         setSubmittedQuery('');
         return;
@@ -751,7 +773,7 @@ export default function SearchScreen() {
         ]}
       >
         {/* Live Autocomplete (OnlineSearchSuggestions.kt parity: 40×40 icon box + fill arrow) */}
-        {suggestions.length > 0 ? (
+        {suggestions.length > 0 && query.trim() !== submittedQuery ? (
           <View style={styles.sectionPadded}>
             <Text style={[styles.suggestHeader, { color: palette.onSurfaceVariant }]}>
               Suggestions

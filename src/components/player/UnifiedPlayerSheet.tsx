@@ -91,8 +91,13 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { upscaleThumbnailUrl } from '@/services/api/utils';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Motion, Radius, Spacing } from '@/theme/tokens';
-import type { Track } from '@/types/music';
+import type { ArtistRef, Track } from '@/types/music';
 
+import {
+  ArtistPickerSheet,
+  isNavigableArtistId,
+  parseTrackArtists,
+} from './ArtistPickerSheet';
 import { LyricStoryCardModal } from './LyricStoryCardModal';
 import { PlayerQueueSheet } from './PlayerQueueSheet';
 import { clampNumber, formatTime, getQualityBadge, getSponsorCategoryLabel } from './utils';
@@ -822,6 +827,66 @@ const InlineSweepWord = React.memo(function InlineSweepWord({
   );
 });
 
+const INLINE_MIN_INTRO_MS = 1500;
+const INLINE_MIN_WAIT_GAP_MS = 5000;
+const INLINE_WAIT_WAVE_PERIOD_MS = 1800;
+
+const InlineWaitingDot = React.memo(function InlineWaitingDot({
+  index,
+  startMs,
+  endMs,
+  clockMs,
+  color,
+  reduceMotion,
+}: {
+  index: number;
+  startMs: number;
+  endMs: number;
+  clockMs: SharedValue<number>;
+  color: string;
+  reduceMotion: boolean;
+}) {
+  const durMs = Math.max(800, endMs - startMs);
+
+  const dotStyle = useAnimatedStyle(() => {
+    const t = clockMs.value;
+    const elapsed = Math.max(0, t - startMs);
+    const p = Math.min(1, elapsed / durMs);
+    const fill = Math.min(1, Math.max(0, p * 3 - index));
+
+    if (reduceMotion) {
+      return {
+        opacity: 0.3 + 0.7 * fill,
+        transform: [{ translateY: 0 }, { scale: 0.9 + 0.1 * fill }],
+      };
+    }
+
+    const phase = (2 * Math.PI * elapsed) / INLINE_WAIT_WAVE_PERIOD_MS + index * 1.0;
+    const wave = Math.sin(phase);
+    const collapseLead = 260;
+    const remaining = endMs - t;
+    const collapse = remaining < collapseLead && remaining >= 0 ? remaining / collapseLead : 1;
+    const floatDy = wave * 2.0;
+    const scale = (0.94 + 0.14 * wave * (0.4 + 0.6 * fill)) * Math.max(0.01, collapse);
+    const opacity = (0.3 + 0.7 * fill) * Math.max(0, collapse);
+
+    return {
+      opacity,
+      transform: [{ translateY: floatDy }, { scale }],
+    };
+  });
+
+  return (
+    <Animated.View
+      style={[
+        styles.inlineWaitDot,
+        { backgroundColor: color },
+        dotStyle,
+      ]}
+    />
+  );
+});
+
 function InlineLyricsStrip({
   onPress,
   active,
@@ -857,22 +922,74 @@ function InlineLyricsStrip({
     if (lines.length === 0) return null;
     if (!currentLyrics?.synced) {
       const first = lines.find((l) => l.text.trim().length > 0);
-      return first ? { key: `plain:${first.text}`, text: first.text.trim(), words: null } : null;
+      return first
+        ? { kind: 'line' as const, key: `plain:${first.text}`, text: first.text.trim(), words: null }
+        : null;
     }
     const ms = positionSec * 1000 + offsetMs;
+
+    // Intro waiting dots before the first sung lyric line begins.
+    const firstLine = lines[0];
+    if (firstLine && firstLine.timeMs >= INLINE_MIN_INTRO_MS && ms < firstLine.timeMs) {
+      return {
+        kind: 'waiting' as const,
+        key: `wait:intro:${firstLine.timeMs}`,
+        startMs: 0,
+        endMs: firstLine.timeMs,
+      };
+    }
+
     let idx = 0;
     for (let i = 0; i < lines.length; i += 1) {
       if (ms >= lines[i].timeMs) idx = i;
       else break;
     }
     const line = lines[idx];
-    const text = line?.text?.trim();
-    if (!text) return null;
+    const next = lines[idx + 1];
+    const text = line?.text?.trim() ?? '';
+
+    // Explicit blank/instrumental marker line.
+    if (!text && next && next.timeMs > line.timeMs) {
+      return {
+        kind: 'waiting' as const,
+        key: `wait:empty:${line.timeMs}`,
+        startMs: line.timeMs,
+        endMs: next.timeMs,
+      };
+    }
+
     const words =
-      currentLyrics.wordSynced && Array.isArray(line.words) && line.words.length > 0
+      currentLyrics.wordSynced && Array.isArray(line?.words) && line.words.length > 0
         ? line.words.filter((w) => w.text.trim().length > 0)
         : null;
-    return { key: `${line.timeMs}:${text}`, text, words: words && words.length > 0 ? words : null };
+
+    // Instrumental interlude gap (>= 5s) after a line finishes and before the next begins.
+    if (next && line) {
+      const lastWordEndMs =
+        words && words.length > 0 ? words[words.length - 1].endMs : 0;
+      const lineEndMs = Math.max(lastWordEndMs, line.endMs ?? 0);
+      if (
+        lineEndMs > line.timeMs &&
+        next.timeMs - lineEndMs >= INLINE_MIN_WAIT_GAP_MS &&
+        ms >= lineEndMs + 250 &&
+        ms < next.timeMs
+      ) {
+        return {
+          kind: 'waiting' as const,
+          key: `wait:gap:${lineEndMs}:${next.timeMs}`,
+          startMs: lineEndMs,
+          endMs: next.timeMs,
+        };
+      }
+    }
+
+    if (!text) return null;
+    return {
+      kind: 'line' as const,
+      key: `${line.timeMs}:${text}`,
+      text,
+      words: words && words.length > 0 ? words : null,
+    };
   }, [currentLyrics, offsetMs, positionSec]);
 
   if (!activeEntry) return null;
@@ -887,7 +1004,29 @@ function InlineLyricsStrip({
       accessibilityLabel="Open full lyrics"
     >
       <View style={styles.inlineLyricClip}>
-        {activeEntry.words ? (
+        {activeEntry.kind === 'waiting' ? (
+          <Animated.View
+            key={activeEntry.key}
+            entering={
+              appearance.reduceMotion
+                ? undefined
+                : FadeInDown.duration(200).easing(Easing.out(Easing.cubic))
+            }
+            style={styles.inlineWaitRow}
+          >
+            {[0, 1, 2].map((idx) => (
+              <InlineWaitingDot
+                key={idx}
+                index={idx}
+                startMs={activeEntry.startMs}
+                endMs={activeEntry.endMs}
+                clockMs={clockMs}
+                color={palette.onSurface}
+                reduceMotion={appearance.reduceMotion}
+              />
+            ))}
+          </Animated.View>
+        ) : activeEntry.words ? (
           <Animated.View
             key={activeEntry.key}
             entering={
@@ -1203,6 +1342,7 @@ export function UnifiedPlayerSheet() {
   const [overlayTab, setOverlayTab] = useState<OverlayTab>('none');
   const [cinemaMode, setCinemaMode] = useState(false);
   const [shareCardOpen, setShareCardOpen] = useState(false);
+  const [artistPickerOpen, setArtistPickerOpen] = useState(false);
 
   const likeBurst = useLikeBurst();
   const carouselRef = useRef<FlatList<CarouselEntry>>(null);
@@ -1433,7 +1573,7 @@ export function UnifiedPlayerSheet() {
     }
     progress.value = withTiming(
       0,
-      { duration: 260, easing: Easing.out(Easing.cubic) },
+      { duration: 290, easing: Easing.out(Easing.cubic) },
       (finished) => {
         if (finished) {
           scheduleOnRN(finalizeCollapseState);
@@ -1453,6 +1593,32 @@ export function UnifiedPlayerSheet() {
       }
     }
   }, [collapsePlayer, isExpanded, pathname]);
+
+  const handleSelectArtist = useCallback(
+    (artist: ArtistRef) => {
+      if (!currentTrack || !isNavigableArtistId(artist.id)) return;
+      router.push({
+        pathname: '/artist/[id]',
+        params: {
+          id: artist.id,
+          name: artist.name,
+          source: artist.source ?? currentTrack.source,
+        },
+      });
+    },
+    [currentTrack]
+  );
+
+  const handleArtistPress = useCallback(() => {
+    if (!currentTrack) return;
+    haptics.click();
+    const parsed = parseTrackArtists(currentTrack);
+    if (parsed.length === 1 && isNavigableArtistId(parsed[0].id)) {
+      handleSelectArtist(parsed[0]);
+      return;
+    }
+    setArtistPickerOpen(true);
+  }, [currentTrack, handleSelectArtist, haptics]);
 
   const handleMiniSwipeNext = useCallback(() => {
     haptics.segmentTick();
@@ -1753,6 +1919,89 @@ export function UnifiedPlayerSheet() {
     overlayOpenSV.value = overlayTab !== 'none' ? 1 : 0;
   }, [overlayOpenSV, overlayTab]);
 
+  // Measured coordinates for the shared-element CoverMorphLayer (YumaPlayer CoverMorphLayer.kt)
+  const portalRef = useRef<ComponentRef<typeof View>>(null);
+  const fullArtAnchorRef = useRef<ComponentRef<typeof View>>(null);
+  const portalOriginYRef = useRef(0);
+  const [portalSize, setPortalSize] = useState({ width: windowWidth, height: Math.max(640, physicalScreenHeight) });
+  const hideMiniOnRouteSV = useSharedValue(hideMiniOnRoute ? 1 : 0);
+  useEffect(() => {
+    hideMiniOnRouteSV.value = hideMiniOnRoute ? 1 : 0;
+  }, [hideMiniOnRoute, hideMiniOnRouteSV]);
+
+  const miniBottomPx = isOnTabs
+    ? Math.max(insets.bottom, 10) + Spacing.navBarHeight + 16
+    : Math.max(insets.bottom, 12) + 12;
+  const miniBottomSV = useSharedValue(miniBottomPx);
+  const miniTopSV = useSharedValue(Math.max(0, portalSize.height - miniBottomPx - MINI_HEIGHT));
+  const miniCxSV = useSharedValue(Spacing.md + 10.75 + MINI_ART_RING_SIZE / 2);
+  const miniCySV = useSharedValue(Math.max(0, portalSize.height - miniBottomPx - MINI_HEIGHT / 2));
+
+  useEffect(() => {
+    miniBottomSV.value = miniBottomPx;
+    miniTopSV.value = Math.max(0, portalSize.height - miniBottomPx - MINI_HEIGHT);
+    miniCxSV.value = Spacing.md + 10.75 + MINI_ART_RING_SIZE / 2;
+    miniCySV.value = Math.max(0, portalSize.height - miniBottomPx - MINI_HEIGHT / 2);
+  }, [miniBottomPx, miniBottomSV, miniCxSV, miniCySV, miniTopSV, portalSize.height]);
+
+  const fullArtSizeFallback = clampNumber(windowWidth - Spacing.lg * 2, 260, 390);
+  const fullArtDefaultCy = Math.max(insets.top, 12) + 64 + fullArtSizeFallback / 2 + 24;
+  const [fullArtAnchor, setFullArtAnchor] = useState({
+    cx: windowWidth / 2,
+    cy: fullArtDefaultCy,
+  });
+  const fullArtCxSV = useSharedValue(windowWidth / 2);
+  const fullArtCySV = useSharedValue(fullArtDefaultCy);
+  const fullArtSizeSV = useSharedValue(fullArtSizeFallback);
+  const portalHeightSV = useSharedValue(Math.max(640, physicalScreenHeight));
+
+  useEffect(() => {
+    fullArtSizeSV.value = fullArtSizeFallback;
+    portalHeightSV.value = portalSize.height;
+  }, [fullArtSizeFallback, fullArtSizeSV, portalHeightSV, portalSize.height]);
+
+  const measureFullArtAnchor = useCallback(() => {
+    if (overlayTabRef.current !== 'none') return;
+    fullArtAnchorRef.current?.measureInWindow((_x, y, _w, h) => {
+      if (h > 40) {
+        const cx = windowWidthRef.current / 2;
+        const localCenterY = y - portalOriginYRef.current + h / 2;
+        fullArtCxSV.value = cx;
+        fullArtCySV.value = localCenterY;
+        setFullArtAnchor((prev) =>
+          Math.abs(prev.cx - cx) < 1 && Math.abs(prev.cy - localCenterY) < 1
+            ? prev
+            : { cx, cy: localCenterY }
+        );
+      }
+    });
+  }, [fullArtCxSV, fullArtCySV]);
+
+  const handlePortalLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const { width, height } = e.nativeEvent.layout;
+      if (width > 0 && height > 0) {
+        setPortalSize((prev) =>
+          Math.abs(prev.width - width) < 0.5 && Math.abs(prev.height - height) < 0.5
+            ? prev
+            : { width, height }
+        );
+      }
+      portalRef.current?.measureInWindow((_x, y) => {
+        portalOriginYRef.current = y;
+        measureFullArtAnchor();
+      });
+    },
+    [measureFullArtAnchor]
+  );
+
+  useEffect(() => {
+    if (overlayTab === 'none') {
+      const id = requestAnimationFrame(measureFullArtAnchor);
+      return () => cancelAnimationFrame(id);
+    }
+  }, [isExpanded, measureFullArtAnchor, overlayTab, portalSize.height, windowWidth]);
+
   // Full-player vertical gestures (matches YumaPlayer SheetVerticalDragGestureHandler.kt):
   // - Swipe DOWN anywhere on header -> close overlay if open, else minimize Full Player
   // - Swipe DOWN anywhere on main stage -> minimize Full Player (threshold: 0.75 or velY > 520)
@@ -1784,15 +2033,16 @@ export function UnifiedPlayerSheet() {
             return;
           }
           if (progress.value <= 0.78 || gs.vy > 0.45 || gs.dy > 110) {
+            const closeMs = Math.max(140, Math.round(progress.value * 290));
             progress.value = withTiming(0, {
-              duration: 240,
+              duration: closeMs,
               easing: Easing.out(Easing.cubic),
             });
             clearCollapseTimer();
             collapseTimerRef.current = setTimeout(() => {
               collapseTimerRef.current = null;
               finalizeCollapseState();
-            }, 260);
+            }, closeMs + 25);
           } else {
             progress.value = withSpring(1, { damping: 28, stiffness: 260 });
           }
@@ -1831,15 +2081,16 @@ export function UnifiedPlayerSheet() {
           }
           // Swipe DOWN: minimize to Mini-Player cleanly with zero worklet-callback unmount
           if (progress.value <= 0.78 || gs.vy > 0.45 || gs.dy > 110) {
+            const closeMs = Math.max(140, Math.round(progress.value * 290));
             progress.value = withTiming(0, {
-              duration: 240,
+              duration: closeMs,
               easing: Easing.out(Easing.cubic),
             });
             clearCollapseTimer();
             collapseTimerRef.current = setTimeout(() => {
               collapseTimerRef.current = null;
               finalizeCollapseState();
-            }, 260);
+            }, closeMs + 25);
           } else {
             progress.value = withSpring(1, { damping: 28, stiffness: 260 });
           }
@@ -1859,9 +2110,14 @@ export function UnifiedPlayerSheet() {
   // GestureDetector owns its own RNGH v3 gesture instance.
 
   // Animated styles driven by the SINGLE progress shared value
+  // Staggered cross-fade windows match YumaPlayer UnifiedPlayerSheetLayers.kt:
+  // - Mini-player controls fade in over p: 0.35 -> 0.00 (anchored right at pill slot)
+  // - Backdrop shrinks & clips cleanly into the floating mini pill over p: 1.0 -> 0.0
+  // - Full-player chrome fades out early over p: 0.80 -> 0.25 with gentle 32px parallax
+  // - CoverMorphLayer glides diagonally & unwinds vinyl rotation between exact endpoints
   const miniContainerStyle = useAnimatedStyle(() => {
-    const p = progress.value;
-    const sheetOpacity = interpolate(p, [0, 0.25], [1, 0], 'clamp');
+    const p = Math.min(1, Math.max(0, progress.value));
+    const sheetOpacity = interpolate(p, [0, 0.35], [1, 0], 'clamp');
     const swipeDismissFade =
       miniSwipeX.value > 0
         ? interpolate(miniSwipeX.value, [0, widthSV.value * 0.75], [1, 0.2], 'clamp')
@@ -1870,41 +2126,124 @@ export function UnifiedPlayerSheet() {
       opacity: sheetOpacity * swipeDismissFade,
       transform: [
         { translateX: miniSwipeX.value },
-        { translateY: interpolate(p, [0, 0.3], [0, 26], 'clamp') },
-        { scale: interpolate(p, [0, 0.25], [1, 0.94], 'clamp') },
+        { scale: interpolate(p, [0, 0.35], [1, 0.98], 'clamp') },
       ],
     };
   });
 
-  const miniSpinStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${spinDeg.value}deg` }],
-  }));
+  const miniSpinStyle = useAnimatedStyle(() => {
+    const p = Math.min(1, Math.max(0, progress.value));
+    const morphing =
+      overlayOpenSV.value === 0 &&
+      hideMiniOnRouteSV.value === 0 &&
+      p > 0.015;
+    return {
+      opacity: morphing ? 0 : 1,
+      transform: [{ rotate: `${spinDeg.value}deg` }],
+    };
+  });
 
-  // Full-player morphing card transition (video 03:20–03:36):
-  // As user drags down, sheet scales smoothly into a rounded floating card while revealing screen behind.
+  // Root overlay stays pinned at (0,0) so fullArtAnchor coordinates remain stable
+  // and nothing peeks below the nav bar when collapsed.
   const fullSheetStyle = useAnimatedStyle(() => {
     const p = Math.min(1, Math.max(0, progress.value));
-    const isCollapsed = p <= 0.005;
     return {
-      // Fade to 0 and park well below physical screen height (including Android nav bar/insets)
-      // so the collapsed full-screen player can NEVER peek below FloatingNavIsland.
-      opacity: isCollapsed ? 0 : interpolate(p, [0.005, 0.1], [0, 1], 'clamp'),
+      opacity: p <= 0.01 ? 0 : 1,
+    };
+  });
+
+  // Shrinking rounded backdrop card (matches swipe down animation.mp4 00:26.5 -> 00:28.0)
+  // Uses overflow clipping around a fixed-height AmbientBackdrop so blur never squishes.
+  const backdropClipStyle = useAnimatedStyle(() => {
+    const p = Math.min(1, Math.max(0, progress.value));
+    const bgRaw = interpolate(p, [0.06, 0.5], [0, 1], 'clamp');
+    // FastOutSlowIn-like cubic ease
+    const bgOpacity = bgRaw * bgRaw * (3 - 2 * bgRaw);
+    return {
+      opacity: bgOpacity,
+      top: interpolate(p, [0, 1], [miniTopSV.value, 0], 'clamp'),
+      bottom: interpolate(p, [0, 1], [miniBottomSV.value, 0], 'clamp'),
+      left: interpolate(p, [0, 1], [Spacing.md, 0], 'clamp'),
+      right: interpolate(p, [0, 1], [Spacing.md, 0], 'clamp'),
+      borderRadius: interpolate(p, [0, 0.3, 0.85, 1], [MINI_HEIGHT / 2, 32, 28, 0], 'clamp'),
+    };
+  });
+
+  // Inner counter-offset so the blurred artwork stays aligned to full screen inside clip
+  const backdropInnerOffsetStyle = useAnimatedStyle(() => {
+    const p = Math.min(1, Math.max(0, progress.value));
+    return {
       transform: [
-        {
-          translateY: isCollapsed
-            ? heightSV.value + 1000
-            : (1 - p) * heightSV.value,
-        },
-        {
-          scale: isCollapsed
-            ? 0.92
-            : interpolate(p, [0.12, 1], [0.92, 1], 'clamp'),
-        },
+        { translateX: -interpolate(p, [0, 1], [Spacing.md, 0], 'clamp') },
+        { translateY: -interpolate(p, [0, 1], [miniTopSV.value, 0], 'clamp') * 0.28 },
       ],
-      borderTopLeftRadius: interpolate(p, [0.6, 1], [32, 0], 'clamp'),
-      borderTopRightRadius: interpolate(p, [0.6, 1], [32, 0], 'clamp'),
-      borderBottomLeftRadius: interpolate(p, [0.2, 0.85], [32, 0], 'clamp'),
-      borderBottomRightRadius: interpolate(p, [0.2, 0.85], [32, 0], 'clamp'),
+    };
+  });
+
+  // Full-player controls fade early with subtle downward parallax (YumaPlayer 32dp)
+  const fullControlsMorphStyle = useAnimatedStyle(() => {
+    const p = Math.min(1, Math.max(0, progress.value));
+    if (overlayOpenSV.value === 1) {
+      return {
+        opacity: interpolate(p, [0.05, 0.45], [0, 1], 'clamp'),
+        transform: [{ translateY: interpolate(p, [0, 1], [40, 0], 'clamp') }],
+      };
+    }
+    const raw = interpolate(p, [0.25, 0.8], [0, 1], 'clamp');
+    const eased = raw * raw * (3 - 2 * raw);
+    return {
+      opacity: eased,
+      transform: [{ translateY: (1 - eased) * 32 }],
+    };
+  });
+
+  // Carousel hides during the active morph so only CoverMorphLayer shows (zero double-vision).
+  // Use 0.985 threshold so spring rest clamping never leaves CoverMorphLayer stuck above the carousel.
+  const carouselMorphHandoffStyle = useAnimatedStyle(() => {
+    const p = Math.min(1, Math.max(0, progress.value));
+    const showCarousel = overlayOpenSV.value === 1 || hideMiniOnRouteSV.value === 1 || p >= 0.985;
+    return {
+      opacity: showCarousel ? 1 : 0,
+    };
+  });
+
+  // GPU-only shared-element album art morph (translateX/Y + scale + borderRadius + vinyl unwind)
+  const coverMorphStyle = useAnimatedStyle(() => {
+    const p = Math.min(1, Math.max(0, progress.value));
+    const active =
+      overlayOpenSV.value === 0 &&
+      hideMiniOnRouteSV.value === 0 &&
+      p > 0.015 &&
+      p < 0.985;
+    if (!active) {
+      return {
+        opacity: 0,
+        transform: [{ scale: 0.01 }],
+      };
+    }
+    const artSize = Math.max(1, fullArtSizeSV.value);
+    const minScale = MINI_ART_SIZE / artSize;
+    const pausedScaleFactor = interpolate(p, [0.5, 1], [1, artScale.value], 'clamp');
+    const currentScale = interpolate(p, [0, 1], [minScale, 1], 'clamp') * pausedScaleFactor;
+    const dx = interpolate(p, [0, 1], [miniCxSV.value - fullArtCxSV.value, 0], 'clamp');
+    const dy = interpolate(p, [0, 1], [miniCySV.value - fullArtCySV.value, 0], 'clamp');
+    // Maintain crisp rounded-square -> exact circle visual corner radius at every scale
+    const visualRadius = interpolate(p, [0, 1], [MINI_ART_SIZE / 2, Radius.sheetList], 'clamp');
+    const angle = spinDeg.value;
+    const normAngle = (((angle % 360) + 540) % 360) - 180;
+    const alignT = interpolate(p, [0, 0.3], [0, 1], 'clamp');
+    const easedAlign = 1 - Math.pow(1 - alignT, 3);
+    const rotDeg = normAngle * (1 - easedAlign);
+
+    return {
+      opacity: 1,
+      borderRadius: visualRadius / Math.max(0.01, currentScale),
+      transform: [
+        { translateX: dx },
+        { translateY: dy },
+        { scale: currentScale },
+        { rotate: `${rotDeg}deg` },
+      ],
     };
   });
 
@@ -2013,9 +2352,7 @@ export function UnifiedPlayerSheet() {
 
   if (!currentTrack) return null;
 
-  const miniBottom = isOnTabs
-    ? Math.max(insets.bottom, 10) + Spacing.navBarHeight + 16
-    : Math.max(insets.bottom, 12) + 12;
+  const miniBottom = miniBottomPx;
   const isBusy = isBuffering || isLoadingStream;
   const badge = getQualityBadge(activeStreamSource, currentTrack, activeStreamCodec);
   const useStaticBlur = appearance.showBlurChrome && Platform.OS === 'ios';
@@ -2023,7 +2360,12 @@ export function UnifiedPlayerSheet() {
     currentCanvas?.isVideo && appearance.canvasEnabled ? currentCanvas.url : null;
 
   return (
-    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.portalRoot]}>
+    <View
+      ref={portalRef}
+      onLayout={handlePortalLayout}
+      pointerEvents="box-none"
+      style={[StyleSheet.absoluteFill, styles.portalRoot]}
+    >
       {/* ================================================================= */}
       {/* FLOATING MINI-PLAYER                                              */}
       {/* ================================================================= */}
@@ -2135,23 +2477,46 @@ export function UnifiedPlayerSheet() {
         pointerEvents={isExpanded ? 'auto' : 'none'}
         accessibilityElementsHidden={!isExpanded}
         importantForAccessibility={isExpanded ? 'auto' : 'no-hide-descendants'}
-        renderToHardwareTextureAndroid={isExpanded}
         style={[
           styles.fullRoot,
-          { backgroundColor: palette.background },
           fullSheetStyle,
         ]}
       >
-        {appearance.livePlayerBackground ? (
-          <AmbientBackdrop
-            artworkUrl={currentTrack.thumbnailUrl}
-            canvasUrl={canvasUrl}
-            isLyricsOpen={overlayTab === 'lyrics'}
-            isExpanded={isExpanded}
-          />
-        ) : (
-          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: palette.background }]} />
-        )}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.backdropClip,
+            { backgroundColor: palette.background },
+            backdropClipStyle,
+          ]}
+        >
+          <Animated.View
+            style={[
+              {
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: portalSize.width,
+                height: portalSize.height,
+              },
+              backdropInnerOffsetStyle,
+            ]}
+          >
+            {appearance.livePlayerBackground ? (
+              <AmbientBackdrop
+                artworkUrl={currentTrack.thumbnailUrl}
+                canvasUrl={canvasUrl}
+                isLyricsOpen={overlayTab === 'lyrics'}
+                isExpanded={isExpanded}
+              />
+            ) : (
+              <View
+                pointerEvents="none"
+                style={[StyleSheet.absoluteFill, { backgroundColor: palette.background }]}
+              />
+            )}
+          </Animated.View>
+        </Animated.View>
 
         <View
           style={[
@@ -2165,7 +2530,11 @@ export function UnifiedPlayerSheet() {
           {/* Top Bar (smoothly recedes behind Queue during YumaPlayer 02:44–02:53 slide-up) */}
           <Animated.View
             pointerEvents={overlayTab === 'queue' ? 'none' : 'auto'}
-            style={[styles.topArea, overlayTab === 'lyrics' ? null : playerQueueRecedeStyle]}
+            style={[
+              styles.topArea,
+              fullControlsMorphStyle,
+              overlayTab === 'lyrics' ? null : playerQueueRecedeStyle,
+            ]}
             {...headerPanResponder.panHandlers}
           >
             {overlayTab === 'lyrics' ? (
@@ -2287,7 +2656,11 @@ export function UnifiedPlayerSheet() {
               {...stagePanResponder.panHandlers}
             >
               {/* Swipeable Album Art Carousel */}
-              <View style={styles.carouselWrap}>
+              <Animated.View
+                ref={fullArtAnchorRef}
+                onLayout={measureFullArtAnchor}
+                style={[styles.carouselWrap, carouselMorphHandoffStyle]}
+              >
                 <FlatList
                   ref={carouselRef}
                   data={carouselEntries}
@@ -2314,11 +2687,11 @@ export function UnifiedPlayerSheet() {
                       : 0
                   }
                 />
-              </View>
+              </Animated.View>
 
               {/* Single-Line Inline Lyrics Strip RIGHT ABOVE Song Title (respects inlineLyrics toggle) */}
               {appearance.inlineLyrics ? (
-                <Animated.View style={[styles.inlineLyricsWrap, chromeFadeStyle]}>
+                <Animated.View style={[styles.inlineLyricsWrap, chromeFadeStyle, fullControlsMorphStyle]}>
                   <InlineLyricsStrip
                     active={isExpanded && overlayTab === 'none'}
                     onPress={() => {
@@ -2330,7 +2703,7 @@ export function UnifiedPlayerSheet() {
               ) : null}
 
               {/* Song Info + Outlined Heart */}
-              <Animated.View style={[styles.infoSection, chromeFadeStyle]}>
+              <Animated.View style={[styles.infoSection, chromeFadeStyle, fullControlsMorphStyle]}>
                 <View style={styles.infoTextCol}>
                   {appearance.scrollingTextEnabled ? (
                     <SongTitleText text={currentTrack.title} color={palette.onSurface} />
@@ -2339,12 +2712,19 @@ export function UnifiedPlayerSheet() {
                       {currentTrack.title}
                     </Text>
                   )}
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.songArtist, { color: hexToRgba(palette.onSurface, 0.78) }]}
+                  <YumaPressable
+                    onPress={handleArtistPress}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open artist ${currentTrack.artist}`}
+                    style={{ alignSelf: 'flex-start', maxWidth: '100%' }}
                   >
-                    {currentTrack.artist}
-                  </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.songArtist, { color: hexToRgba(palette.onSurface, 0.78) }]}
+                    >
+                      {currentTrack.artist}
+                    </Text>
+                  </YumaPressable>
                 </View>
 
                 <YumaPressable
@@ -2396,7 +2776,7 @@ export function UnifiedPlayerSheet() {
               ) : null}
 
               {/* Stardust Progress Bar */}
-              <Animated.View style={[styles.scrubberContainer, chromeFadeStyle]}>
+              <Animated.View style={[styles.scrubberContainer, chromeFadeStyle, fullControlsMorphStyle]}>
                 <PlayerScrubberSection
                   isExpanded={isExpanded}
                   trackId={currentTrack.id}
@@ -2406,7 +2786,7 @@ export function UnifiedPlayerSheet() {
 
               {/* Centered Codec / Bitrate Badge Pill (video 01:53–03:08: "OPUS | 65 kbps") */}
               {appearance.showCodecInfo ? (
-                <Animated.View style={[styles.codecPillWrap, chromeFadeStyle]}>
+                <Animated.View style={[styles.codecPillWrap, chromeFadeStyle, fullControlsMorphStyle]}>
                   <View
                     style={[
                       styles.codecPill,
@@ -2441,7 +2821,7 @@ export function UnifiedPlayerSheet() {
               ) : null}
 
               {/* Transport Row: Shuffle | (Prev [Play FAB] Next) Pill | Repeat */}
-              <Animated.View style={[styles.transportRow, chromeFadeStyle]}>
+              <Animated.View style={[styles.transportRow, chromeFadeStyle, fullControlsMorphStyle]}>
                 <YumaPressable
                   onPress={() => {
                     haptics.selection();
@@ -2612,6 +2992,7 @@ export function UnifiedPlayerSheet() {
               pointerEvents={overlayTab === 'queue' ? 'none' : 'auto'}
               style={[
                 styles.bottomActionBar,
+                fullControlsMorphStyle,
                 overlayTab === 'none' ? queueBottomBarStyle : playerQueueRecedeStyle,
               ]}
             >
@@ -2671,6 +3052,47 @@ export function UnifiedPlayerSheet() {
           </Animated.View>
         ) : null}
       </Animated.View>
+
+      {/* Shared-Element Morphing Album Cover (visible only while 0.004 < p < 0.996) */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.coverMorphLayer,
+          {
+            left: fullArtAnchor.cx - artworkSize / 2,
+            top: fullArtAnchor.cy - artworkSize / 2,
+            width: artworkSize,
+            height: artworkSize,
+            backgroundColor: palette.surfaceContainerHigh,
+          },
+          coverMorphStyle,
+        ]}
+      >
+        {currentTrack.thumbnailUrl ? (
+          <Image
+            source={{
+              uri: upscaleThumbnailUrl(currentTrack.thumbnailUrl, 1200) ?? currentTrack.thumbnailUrl,
+            }}
+            recyclingKey={currentTrack.id}
+            cachePolicy="memory-disk"
+            style={styles.artImage}
+            contentFit="cover"
+            transition={0}
+          />
+        ) : (
+          <View style={styles.artPlaceholder}>
+            <Music2 size={64} color={palette.onSurfaceVariant} />
+          </View>
+        )}
+      </Animated.View>
+
+      {/* Artist Picker Sheet (multi-artist tap on player artist line) */}
+      <ArtistPickerSheet
+        visible={artistPickerOpen}
+        track={currentTrack}
+        onClose={() => setArtistPickerOpen(false)}
+        onSelectArtist={handleSelectArtist}
+      />
 
       {/* Lyric Story Card Modal */}
       <LyricStoryCardModal
@@ -2776,6 +3198,22 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     zIndex: 60,
     elevation: 60,
+  },
+  backdropClip: {
+    position: 'absolute',
+    overflow: 'hidden',
+    borderCurve: 'continuous',
+  },
+  coverMorphLayer: {
+    position: 'absolute',
+    overflow: 'hidden',
+    borderCurve: 'continuous',
+    zIndex: 65,
+    elevation: 65,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.35,
+    shadowRadius: 18,
   },
   fullInner: {
     flex: 1,
@@ -3248,6 +3686,18 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     overflow: 'hidden',
+  },
+  inlineWaitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5.5,
+    paddingVertical: 4,
+    paddingHorizontal: 2,
+  },
+  inlineWaitDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   bottomActionBar: {
     flexDirection: 'row',

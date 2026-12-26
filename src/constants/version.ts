@@ -10,7 +10,7 @@ import Constants from 'expo-constants';
  * - On each OTA update (JS/styles/assets): increment `OTA_REVISION` (1 -> 2 -> 3 -> ...).
  * - On each new native APK build (when `app.json` version is bumped): reset `OTA_REVISION = 0`.
  */
-export const OTA_REVISION = 13;
+export const OTA_REVISION = 19;
 
 export function getBaseAppVersion(): string {
   const version = Constants.expoConfig?.version;

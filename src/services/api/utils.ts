@@ -231,7 +231,8 @@ export function buildSearchQuery(
 
 export function upscaleThumbnailUrl(
   url: string | null | undefined,
-  size: number = 1200
+  size: number = 1200,
+  preserveAnimation: boolean = false
 ): string | null {
   if (!url || typeof url !== 'string') return null;
   const trimmed = url.trim();
@@ -240,15 +241,16 @@ export function upscaleThumbnailUrl(
 
   // Googleusercontent / YouTube Music thumbnails -> max crisp square/HD
   if (normalized.includes('googleusercontent.com') || normalized.includes('ggpht.com')) {
+    const suffix = preserveAnimation ? '' : '-rj';
     if (/=w\d+-h\d+/i.test(normalized)) {
-      return normalized.replace(/=w\d+-h\d+[^&\s]*/i, `=w${size}-h${size}-l95-rj`);
+      return normalized.replace(/=w\d+-h\d+[^&\s]*/i, `=w${size}-h${size}-l95${suffix}`);
     }
     if (/=s\d+/i.test(normalized)) {
-      return normalized.replace(/=s\d+[^&\s]*/i, `=s${size}-c-k-c0x00ffffff-no-rj`);
+      return normalized.replace(/=s\d+[^&\s]*/i, `=s${size}-c-k-c0x00ffffff-no${suffix}`);
     }
     // Some Googleusercontent URLs omit sizing entirely -> append HD sizing
     if (!normalized.includes('=')) {
-      return `${normalized}=w${size}-h${size}-l95-rj`;
+      return `${normalized}=w${size}-h${size}-l95${suffix}`;
     }
   }
 
@@ -292,7 +294,8 @@ export function upscaleThumbnailUrl(
 
 export function extractBestThumbnail(
   obj: unknown,
-  preferredSize: number = 1200
+  preferredSize: number = 1200,
+  preserveAnimation: boolean = false
 ): string | null {
   if (!obj || typeof obj !== 'object') return null;
   const record = obj as Record<string, unknown>;
@@ -303,6 +306,7 @@ export function extractBestThumbnail(
     (record.thumbnail as Record<string, unknown> | undefined)?.croppedSquareThumbnailRenderer,
     record.musicThumbnailRenderer,
     record.thumbnail,
+    record,
   ];
 
   for (const candidate of directCandidates) {
@@ -318,7 +322,7 @@ export function extractBestThumbnail(
         )
         .sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
       if (sorted[0]?.url) {
-        return upscaleThumbnailUrl(sorted[0].url, preferredSize);
+        return upscaleThumbnailUrl(sorted[0].url, preferredSize, preserveAnimation);
       }
     }
   }
@@ -359,21 +363,73 @@ export function formatArtistsDisplay(artists: ArtistRef[]): string {
 }
 
 const VERSION_MODIFIER_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
+  // Vocal
+  ['male', /\bmale\s+(?:version|ver\.?|vocal(?:s)?)\b|[\[(]\s*male\s*[\])]/i],
+  ['female', /\bfemale\s+(?:version|ver\.?|vocal(?:s)?)\b|[\[(]\s*female\s*[\])]/i],
+  ['duet', /\bduet(?:\s+(?:version|ver\.?|mix))?\b/i],
+  ['solo', /\bsolo\s+(?:version|ver\.?|vocal(?:s)?)\b|[\[(]\s*solo\s*[\])]/i],
+  ['choir', /\bchoir\s+(?:version|ver\.?|mix|arrangement)\b|[\[(]\s*choir\s*[\])]/i],
+  ['ensemble', /\bensemble\s+(?:version|ver\.?|mix|arrangement)\b|[\[(]\s*ensemble\s*[\])]/i],
+  ['acapella', /\ba[\s-]?cap+el+a\b/i],
+  ['instrumental', /\binstrumental(?:\s+(?:version|ver\.?|mix))?\b/i],
+  ['alternate_vocal', /\balternat(?:e|ive)\s+vocal(?:s)?(?:\s+(?:version|ver\.?|mix))?\b/i],
+  ['call_and_response', /\bcall[\s-]+(?:and|&)\s+response\b/i],
+  ['spoken_word', /\bspoken[\s-]+word\b/i],
+
+  // Composition
+  ['reprise', /\breprise\b/i],
+  ['prelude', /\bprelude\b/i],
+  ['interlude', /\binterlude\b/i],
+  ['overture', /\boverture\b/i],
+  ['finale', /\bfinale\b/i],
+  ['coda', /\bcoda\b/i],
+  ['medley', /\bmedley\b/i],
+
+  // Recording
+  ['original', /\boriginal\s+(?:version|ver\.?|mix)\b|[\[(]\s*original\s*[\])]/i],
+  ['studio', /\bstudio\s+(?:version|ver\.?|recording|session)\b|[\[(]\s*studio\s*[\])]/i],
+  ['live', /\blive\b/i],
+  ['acoustic', /\bacoustic\b/i],
+  ['unplugged', /\bunplugged\b/i],
+  ['demo', /\bdemo\b/i],
+  ['cover', /\bcover\b/i],
+  ['re_recorded', /\bre[\s-]?recorded\b/i],
+  ['session', /\bsession\s+(?:version|ver\.?|recording|mix)\b|[\[(]\s*session\s*[\])]/i],
+
+  // Musical style
+  ['sufi', /\bsufi\s+(?:version|ver\.?|mix)\b|[\[(]\s*sufi\s*[\])]/i],
+  ['qawwali', /\bqawwali\s+(?:version|ver\.?|mix)\b|[\[(]\s*qawwali\s*[\])]/i],
+  ['ghazal', /\bghazal\s+(?:version|ver\.?|mix)\b|[\[(]\s*ghazal\s*[\])]/i],
+  ['folk', /\bfolk\s+(?:version|ver\.?|mix)\b|[\[(]\s*folk\s*[\])]/i],
+  ['classical', /\bclassical\s+(?:version|ver\.?|mix)\b|[\[(]\s*classical\s*[\])]/i],
+  ['orchestral', /\borchestral\s+(?:version|ver\.?|mix)\b|[\[(]\s*orchestral\s*[\])]/i],
+  ['piano', /\bpiano\s+(?:version|ver\.?|mix|cover)\b|[\[(]\s*piano\s*[\])]/i],
+  ['guitar', /\bguitar\s+(?:version|ver\.?|mix|cover)\b|[\[(]\s*guitar\s*[\])]/i],
+
+  // Mix and editing
   ['remix', /\bremix(?:ed)?\b/i],
+  ['extended', /\bextended(?:\s+(?:version|ver\.?|mix|edit))?\b/i],
+  ['radio_edit', /\bradio\s+(?:edit|version|ver\.?|mix)\b/i],
+  ['single_edit', /\bsingle\s+(?:edit|version|ver\.?|mix)\b/i],
+  ['club_mix', /\bclub\s+(?:mix|edit|version|ver\.?)\b/i],
+  ['dub_mix', /\bdub\s+(?:mix|edit|version|ver\.?)\b/i],
+  ['karaoke', /\bkaraoke\b/i],
+  ['clean', /\bclean\s+(?:version|ver\.?|edit|mix)\b|[\[(]\s*clean\s*[\])]/i],
+  ['remastered', /\bremaster(?:ed)?(?:\s+\d{4})?(?:\s+(?:version|ver\.?|mix))?\b/i],
+
+  // Existing audio/edit transforms
   ['lofi', /\blo[\s-]?fi\b/i],
   ['slowed', /\bslowed\b/i],
   ['reverb', /\breverb\b/i],
-  ['cover', /\bcover\b/i],
-  ['karaoke', /\bkaraoke\b/i],
-  ['instrumental', /\binstrumental\b/i],
-  ['live', /\blive\b/i],
   ['mashup', /\bmash[\s-]?up\b/i],
   ['dj', /\bdj\b/i],
-  ['acoustic', /\bacoustic\b/i],
-  ['unplugged', /\bunplugged\b/i],
   ['sped_up', /\bsped[\s-]?up\b|\bspeed[\s-]?up\b/i],
   ['8d', /\b8d\b/i],
 ];
+
+// Modifiers that prefer an exact match when both exist, without hard-rejecting
+// otherwise identical studio masters across catalogs.
+const SOFT_VERSION_MODIFIERS = new Set(['original', 'studio', 'remastered']);
 
 export function extractVersionModifiers(text: string | null | undefined): Set<string> {
   const found = new Set<string>();
@@ -485,17 +541,27 @@ export function getTrackMatchDetails(
   const queryMods = extractVersionModifiers(query.title);
   const candidateMods = extractVersionModifiers(candidate.title);
   let candidateHasExtraModifier = false;
+  let queryHasExtraModifier = false;
+  let hasHardModifierConflict = false;
+  let hasSoftModifierDiff = false;
   for (const mod of candidateMods) {
     if (!queryMods.has(mod)) {
-      candidateHasExtraModifier = true;
-      break;
+      if (SOFT_VERSION_MODIFIERS.has(mod)) {
+        hasSoftModifierDiff = true;
+      } else {
+        candidateHasExtraModifier = true;
+        hasHardModifierConflict = true;
+      }
     }
   }
-  let queryHasExtraModifier = false;
   for (const mod of queryMods) {
     if (!candidateMods.has(mod)) {
-      queryHasExtraModifier = true;
-      break;
+      if (SOFT_VERSION_MODIFIERS.has(mod)) {
+        hasSoftModifierDiff = true;
+      } else {
+        queryHasExtraModifier = true;
+        hasHardModifierConflict = true;
+      }
     }
   }
 
@@ -519,6 +585,9 @@ export function getTrackMatchDetails(
   if (queryHasExtraModifier) {
     score -= 25;
   }
+  if (hasSoftModifierDiff) {
+    score -= 5;
+  }
 
   const normalizedArtist = normalizeForMatch(query.artist);
   const hasRealArtist =
@@ -532,6 +601,11 @@ export function getTrackMatchDetails(
   // Hard guard: never let strong artist/duration overlap match a different song title.
   if (titleScore < 0.65) {
     score = Math.min(score, 35);
+  }
+
+  // Hard guard: reject conflicting distinct versions (e.g. Female vs Male/normal, Reprise, Acoustic).
+  if (hasHardModifierConflict) {
+    score = Math.min(score, 40);
   }
 
   return {

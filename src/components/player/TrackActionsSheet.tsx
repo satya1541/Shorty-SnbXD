@@ -671,11 +671,17 @@ export function TrackActionsSheet() {
                       ]}
                     >
                       <AudioLines size={19} color={palette.onSurface} />
-                      <View>
-                        <Text style={[styles.bentoTitle, { color: palette.onSurface }]}>
+                      <View style={styles.bentoText}>
+                        <Text
+                          numberOfLines={2}
+                          style={[styles.bentoTitle, { color: palette.onSurface }]}
+                        >
                           AudioLab & Lossless
                         </Text>
-                        <Text style={[styles.bentoSub, { color: palette.onSurfaceVariant }]}>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.bentoSub, { color: palette.onSurfaceVariant }]}
+                        >
                           FLAC & output
                         </Text>
                       </View>
@@ -695,11 +701,17 @@ export function TrackActionsSheet() {
                       ]}
                     >
                       <Palette size={19} color={palette.primary} />
-                      <View>
-                        <Text style={[styles.bentoTitle, { color: palette.onSurface }]}>
+                      <View style={styles.bentoText}>
+                        <Text
+                          numberOfLines={2}
+                          style={[styles.bentoTitle, { color: palette.onSurface }]}
+                        >
                           Interface & Visuals
                         </Text>
-                        <Text style={[styles.bentoSub, { color: palette.onSurfaceVariant }]}>
+                        <Text
+                          numberOfLines={2}
+                          style={[styles.bentoSub, { color: palette.onSurfaceVariant }]}
+                        >
                           Background, codec, lyrics
                         </Text>
                       </View>
@@ -905,6 +917,7 @@ const styles = StyleSheet.create({
   },
   bentoCard: {
     flex: 1,
+    minWidth: 0,
     minHeight: 74,
     borderRadius: 18,
     borderWidth: 0.5,
@@ -912,6 +925,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    overflow: 'hidden',
+  },
+  bentoText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   bentoTitle: {
     fontFamily: FontFamily.bold,

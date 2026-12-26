@@ -1283,7 +1283,7 @@ export function parseAccountInfoResponse(root: unknown): InnerTubeAccountInfo | 
   if (!name) return null;
   const email = cleanText(joinRuns(asArray(safeGet(header, ['email', 'runs']))));
   const channelHandle = cleanText(joinRuns(asArray(safeGet(header, ['channelHandle', 'runs']))));
-  const avatarUrl = extractBestThumbnail(safeGet(header, ['accountPhoto']), 600);
+  const avatarUrl = extractBestThumbnail(safeGet(header, ['accountPhoto']), 600, true);
 
   return { name, email, channelHandle, avatarUrl };
 }
