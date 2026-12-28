@@ -327,7 +327,7 @@ const RemoteHomeShelfSection = React.memo(function RemoteHomeShelfSection({
   );
 });
 
-const SHORTY_BRAND_ICON = require('../../../assets/images/icon.png');
+const SHORTY_BRAND_ICON = require('../../../assets/images/home-header-icon.png');
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -1046,7 +1046,7 @@ export default function HomeScreen() {
                   <Image
                     source={SHORTY_BRAND_ICON}
                     style={styles.brandIcon}
-                    contentFit="cover"
+                    contentFit="contain"
                   />
                   <Text style={[styles.brandWordmark, { color: topBarTextColor }]}>Shorty</Text>
                 </Animated.View>
@@ -1119,7 +1119,7 @@ export default function HomeScreen() {
               <Image
                 source={SHORTY_BRAND_ICON}
                 style={styles.brandIcon}
-                contentFit="cover"
+                contentFit="contain"
               />
               <Text style={[styles.brandWordmark, { color: topBarTextColor }]}>Shorty</Text>
             </View>
@@ -1659,9 +1659,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   brandIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 7,
+    width: 30,
+    height: 30,
   },
   brandInlineAbsolute: {
     position: 'absolute',

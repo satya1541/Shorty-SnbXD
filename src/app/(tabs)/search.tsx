@@ -6,7 +6,6 @@ import {
   Clock,
   Globe,
   MoreVertical,
-  Music,
   Music2,
   Search as SearchIcon,
   Trash2,
@@ -58,6 +57,8 @@ import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 import type { Album, ArtistRef, MusicSource, Playlist, Track } from '@/types/music';
 
 const BOTTOM_CLEARANCE = 168;
+
+const SHORTY_BRAND_ICON = require('../../../assets/images/home-header-icon.png');
 
 type SearchTypeFilter = 'all' | 'songs' | 'videos' | 'albums' | 'artists' | 'playlists';
 
@@ -649,7 +650,11 @@ export default function SearchScreen() {
         {/* Minimal YumaPlayer Brand Top Bar (video 00:46) */}
         <View style={styles.brandRow}>
           <View style={styles.brandLeft}>
-            <Music size={21} color={palette.onSurface} strokeWidth={2.4} />
+            <Image
+              source={SHORTY_BRAND_ICON}
+              style={styles.brandIcon}
+              contentFit="contain"
+            />
             <Text style={[styles.brandText, { color: palette.onSurface }]}>Shorty</Text>
           </View>
           <Text style={[styles.engineTag, { color: palette.primary }]}>
@@ -1303,6 +1308,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  brandIcon: {
+    width: 26,
+    height: 26,
   },
   brandText: {
     fontFamily: FontFamily.extrabold,

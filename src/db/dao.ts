@@ -584,7 +584,28 @@ export async function reorderPlaylistSongs(
 export async function getPlaylists(db?: SQLiteDatabase): Promise<Playlist[]> {
   const conn = await ensureDb(db);
   const rows = await conn.getAllAsync<PlaylistRow>(
-    `SELECT p.*,
+    `SELECT p.id,
+            p.name,
+            p.description,
+            COALESCE(
+              NULLIF(p.thumbnail_url, ''),
+              (
+                SELECT s.thumbnail_url
+                FROM playlist_song_map m
+                JOIN song s ON s.id = m.song_id
+                WHERE m.playlist_id = p.id
+                  AND s.thumbnail_url IS NOT NULL
+                  AND s.thumbnail_url != ''
+                ORDER BY m.position ASC
+                LIMIT 1
+              )
+            ) AS thumbnail_url,
+            p.author,
+            p.is_local,
+            p.source,
+            p.browse_id,
+            p.created_at,
+            p.updated_at,
             (SELECT COUNT(1) FROM playlist_song_map m WHERE m.playlist_id = p.id) AS song_count
      FROM playlist p
      ORDER BY p.updated_at DESC, p.created_at DESC`

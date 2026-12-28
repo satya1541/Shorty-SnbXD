@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { Disc3, ListMusic, Music2, Play, UserRound } from 'lucide-react-native';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { YumaPressable } from '@/components/yds';
@@ -46,6 +46,20 @@ export const MediaCard = React.memo(function MediaCard({
   const isRound = shape === 'round' || kind === 'artist';
   const radius = isRound ? size / 2 : Radius.md + 2;
 
+  const upscaledUrl = imageUrl ? upscaleThumbnailUrl(imageUrl, 1200) ?? imageUrl : null;
+  const [imgStage, setImgStage] = useState<'upscaled' | 'raw' | 'failed'>('upscaled');
+
+  useEffect(() => {
+    setImgStage('upscaled');
+  }, [imageUrl]);
+
+  const activeUri =
+    !imageUrl || imgStage === 'failed'
+      ? null
+      : imgStage === 'upscaled'
+        ? upscaledUrl
+        : imageUrl;
+
   const PlaceholderIcon =
     kind === 'artist'
       ? UserRound
@@ -75,14 +89,21 @@ export const MediaCard = React.memo(function MediaCard({
           },
         ]}
       >
-        {imageUrl ? (
+        {activeUri ? (
           <Image
-            source={{ uri: upscaleThumbnailUrl(imageUrl, 1200) ?? imageUrl }}
-            recyclingKey={imageUrl}
+            source={{ uri: activeUri }}
+            recyclingKey={activeUri}
             cachePolicy="memory-disk"
             style={styles.art}
             contentFit="cover"
             transition={200}
+            onError={() => {
+              if (imgStage === 'upscaled' && upscaledUrl !== imageUrl && imageUrl) {
+                setImgStage('raw');
+              } else {
+                setImgStage('failed');
+              }
+            }}
           />
         ) : (
           <PlaceholderIcon size={Math.round(size * 0.28)} color={palette.onSurfaceVariant} />

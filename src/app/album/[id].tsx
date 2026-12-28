@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft,
@@ -9,11 +10,19 @@ import {
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Platform,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ShimmerBox, ShimmerSongRows, SongRow, formatDuration } from '@/components/cards';
@@ -21,13 +30,13 @@ import {
   AnimatedHomeBackground,
   SectionHeader,
   YumaGlassCard,
-  YumaMorphingHeader,
   YumaPressable,
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { songDao } from '@/db';
 import { InnerTube, JioSaavn } from '@/services/api';
+import { upscaleThumbnailUrl } from '@/services/api/utils';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 import type { Album, Track } from '@/types/music';
@@ -36,6 +45,7 @@ const BOTTOM_CLEARANCE = 168;
 
 export default function AlbumDetailScreen() {
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
   const { id, source } = useLocalSearchParams<{ id?: string; source?: string }>();
   const { palette, appearance, haptics } = useTheme();
   const {
@@ -106,6 +116,63 @@ export default function AlbumDetailScreen() {
     [songs]
   );
 
+  const heroHeight = Math.round(Math.min(480, Math.max(390, windowWidth * 1.12)));
+  const rawHeroUrl = album?.thumbnailUrl ?? null;
+  const heroImageUrl = rawHeroUrl ? upscaleThumbnailUrl(rawHeroUrl, 1440) ?? rawHeroUrl : null;
+  const stickyStart = Math.max(120, heroHeight - 210);
+  const stickyEnd = Math.max(stickyStart + 60, heroHeight - 115);
+
+  // Full-bleed hero image scroll animation (matches Artist Hero):
+  // - Scroll down through tracks: calm parallax upward + subtle zoom + GPU cross-fade to pre-blurred copy
+  // - Pull down / overscroll: elastic stretch-zoom pinned cleanly to the top edge
+  const heroMediaStyle = useAnimatedStyle(() => {
+    const y = scrollY.value;
+    if (appearance.reduceMotion) {
+      return { transform: [{ translateY: 0 }, { scale: 1 }] };
+    }
+    if (y < 0) {
+      const pullScale = interpolate(y, [-180, 0], [1.22, 1], Extrapolation.CLAMP);
+      return {
+        transform: [{ translateY: 0 }, { scale: pullScale }],
+      };
+    }
+    const translateY = -Math.min(y * 0.28, heroHeight * 0.35);
+    const scale = interpolate(y, [0, 320], [1, 1.08], Extrapolation.CLAMP);
+    return {
+      transform: [{ translateY }, { scale }],
+    };
+  });
+
+  // Cross-fade into pre-blurred layer on scroll (zero live blur-radius recomputation = locked 60fps).
+  const heroBlurStyle = useAnimatedStyle(() => {
+    const op = interpolate(scrollY.value, [10, 190], [0, 1], Extrapolation.CLAMP);
+    return { opacity: op };
+  });
+
+  const heroDarkenStyle = useAnimatedStyle(() => {
+    const op = interpolate(scrollY.value, [40, 320], [0, 0.72], Extrapolation.CLAMP);
+    return { opacity: op };
+  });
+
+  const stickyBarBgStyle = useAnimatedStyle(() => {
+    const op = interpolate(scrollY.value, [stickyStart, stickyEnd], [0, 1], Extrapolation.CLAMP);
+    return { opacity: op };
+  });
+
+  const stickyTitleStyle = useAnimatedStyle(() => {
+    const op = interpolate(scrollY.value, [stickyStart + 18, stickyEnd], [0, 1], Extrapolation.CLAMP);
+    const ty = interpolate(scrollY.value, [stickyStart + 18, stickyEnd], [8, 0], Extrapolation.CLAMP);
+    return { opacity: op, transform: [{ translateY: ty }] };
+  });
+
+  const metaLine = [
+    album?.year ? String(album.year) : null,
+    songs.length > 0 ? `${songs.length} tracks` : null,
+    totalDurationSec > 0 ? formatDuration(totalDurationSec) : null,
+  ]
+    .filter(Boolean)
+    .join(' • ');
+
   const handleShuffle = useCallback(() => {
     if (songs.length === 0) return;
     haptics.light();
@@ -127,6 +194,74 @@ export default function AlbumDetailScreen() {
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <AnimatedHomeBackground variant={appearance.homeBackground} isPlaying={isPlaying} />
 
+      {/* Fixed full-bleed Album Hero image behind ScrollView (sharp -> pre-blurred GPU cross-fade) */}
+      <View pointerEvents="none" style={[styles.heroBackdrop, { height: heroHeight + 40 }]}>
+        <Animated.View style={[StyleSheet.absoluteFill, heroMediaStyle]}>
+          {heroImageUrl ? (
+            <>
+              <Image
+                source={{ uri: heroImageUrl }}
+                cachePolicy="memory-disk"
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                contentPosition="top center"
+                transition={220}
+              />
+              <Animated.View style={[StyleSheet.absoluteFill, heroBlurStyle]}>
+                <Image
+                  source={{ uri: heroImageUrl }}
+                  cachePolicy="memory-disk"
+                  blurRadius={Platform.OS === 'ios' ? 28 : 16}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="cover"
+                  contentPosition="top center"
+                />
+              </Animated.View>
+            </>
+          ) : loading ? (
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: palette.background }]} />
+          ) : (
+            <View
+              style={[
+                styles.heroFallbackBg,
+                { backgroundColor: palette.surfaceContainerHigh },
+              ]}
+            >
+              <Disc3 size={88} color={hexToRgba(palette.onSurface, 0.24)} />
+            </View>
+          )}
+        </Animated.View>
+
+        {/* Top legibility vignette */}
+        <LinearGradient
+          colors={[hexToRgba('#000000', 0.45), 'transparent']}
+          locations={[0, 0.3]}
+          style={StyleSheet.absoluteFill}
+        />
+
+        {/* Smooth bottom dissolve into page background (keeps text legible even on white covers) */}
+        <LinearGradient
+          colors={[
+            'transparent',
+            hexToRgba(palette.background, 0.28),
+            hexToRgba(palette.background, 0.64),
+            hexToRgba(palette.background, 0.9),
+            palette.background,
+          ]}
+          locations={[0.28, 0.5, 0.68, 0.84, 1]}
+          style={StyleSheet.absoluteFill}
+        />
+
+        {/* Progressive scroll darken for crisp track-row contrast */}
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: palette.background },
+            heroDarkenStyle,
+          ]}
+        />
+      </View>
+
       <Animated.ScrollView
         showsVerticalScrollIndicator={false}
         onScroll={onAlbumScroll}
@@ -135,60 +270,18 @@ export default function AlbumDetailScreen() {
           paddingBottom: insets.bottom + BOTTOM_CLEARANCE,
         }}
       >
-        {/* Morphing Album Hero (YumaMorphingHeader.kt parity) */}
-        <YumaMorphingHeader
-          imageUrl={album?.thumbnailUrl}
-          scrollY={scrollY}
-          type="album"
-          loading={loading && !album}
-        >
-          <View style={[styles.topNav, { paddingTop: insets.top + Spacing.sm, position: 'absolute', top: 0, left: 0, right: 0 }]}>
-            <YumaPressable
-              onPress={() => router.back()}
-              style={[
-                styles.backBtn,
-                {
-                  backgroundColor: hexToRgba(palette.background, 0.56),
-                  borderColor: palette.glassBorder,
-                },
-              ]}
-              accessibilityLabel="Go back"
-            >
-              <ArrowLeft size={20} color={palette.onSurface} />
-            </YumaPressable>
-          </View>
-
+        {/* Full-bleed Album Hero Foreground */}
+        <View style={[styles.heroForeground, { minHeight: heroHeight }]}>
           <View style={styles.heroContent}>
             {loading && !album ? (
               <>
-                <ShimmerBox width={180} height={180} borderRadius={Radius.md + 4} />
-                <ShimmerBox width={220} height={26} borderRadius={10} style={{ marginTop: 6 }} />
-                <ShimmerBox width={140} height={14} borderRadius={7} />
-                <ShimmerBox width={132} height={42} borderRadius={21} style={{ marginTop: 8 }} />
+                <ShimmerBox width={220} height={32} borderRadius={10} />
+                <ShimmerBox width={140} height={18} borderRadius={9} style={{ marginTop: 4 }} />
+                <ShimmerBox width={168} height={48} borderRadius={24} style={{ marginTop: 10 }} />
               </>
             ) : (
               <>
-                <View
-                  style={[
-                    styles.coverWrap,
-                    {
-                      backgroundColor: palette.surfaceContainerHigh,
-                      borderColor: palette.glassBorder,
-                    },
-                  ]}
-                >
-                  {album?.thumbnailUrl ? (
-                    <Image
-                      source={{ uri: album.thumbnailUrl }}
-                      style={styles.coverImg}
-                      contentFit="cover"
-                    />
-                  ) : (
-                    <Disc3 size={56} color={palette.onSurfaceVariant} />
-                  )}
-                </View>
-
-                <Text style={[styles.title, { color: palette.onSurface }]}>
+                <Text numberOfLines={2} style={styles.title}>
                   {album?.title ?? 'Album unavailable'}
                 </Text>
 
@@ -199,26 +292,26 @@ export default function AlbumDetailScreen() {
                       if (first?.id) {
                         router.push({
                           pathname: '/artist/[id]',
-                          params: { id: first.id, source: first.source ?? album.source },
+                          params: {
+                            id: first.id,
+                            name: first.name,
+                            source: first.source ?? album.source,
+                          },
                         });
                       }
                     }}
                   >
-                    <Text style={[styles.artist, { color: palette.primary }]}>
+                    <Text numberOfLines={1} style={styles.artist}>
                       {album.artist}
                     </Text>
                   </YumaPressable>
                 ) : null}
 
-                <Text style={[styles.meta, { color: palette.onSurfaceVariant }]}>
-                  {[
-                    album?.year ? String(album.year) : null,
-                    songs.length > 0 ? `${songs.length} tracks` : null,
-                    totalDurationSec > 0 ? formatDuration(totalDurationSec) : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' • ')}
-                </Text>
+                {metaLine ? (
+                  <View style={styles.metaPill}>
+                    <Text style={styles.metaPillText}>{metaLine}</Text>
+                  </View>
+                ) : null}
               </>
             )}
 
@@ -226,46 +319,34 @@ export default function AlbumDetailScreen() {
             {songs.length > 0 ? (
               <View style={styles.actionsRow}>
                 <YumaPressable
+                  onPress={handleShuffle}
+                  style={styles.iconActionBtn}
+                  accessibilityLabel="Shuffle album"
+                >
+                  <Shuffle size={19} color="#FFFFFF" />
+                </YumaPressable>
+
+                <YumaPressable
                   onPress={() => void playQueueList(songs, 0, album?.title ?? 'Album')}
                   style={[styles.playBtn, { backgroundColor: palette.primary }]}
                 >
                   <Play size={18} color={palette.onPrimary} fill={palette.onPrimary} />
                   <Text style={[styles.playBtnText, { color: palette.onPrimary }]}>
-                    Play All
+                    Play
                   </Text>
                 </YumaPressable>
 
                 <YumaPressable
-                  onPress={handleShuffle}
-                  style={[
-                    styles.iconActionBtn,
-                    {
-                      backgroundColor: palette.glassBackground,
-                      borderColor: palette.glassBorder,
-                    },
-                  ]}
-                  accessibilityLabel="Shuffle album"
-                >
-                  <Shuffle size={19} color={palette.onSurface} />
-                </YumaPressable>
-
-                <YumaPressable
                   onPress={handleStartMix}
-                  style={[
-                    styles.iconActionBtn,
-                    {
-                      backgroundColor: palette.glassBackground,
-                      borderColor: palette.glassBorder,
-                    },
-                  ]}
+                  style={styles.iconActionBtn}
                   accessibilityLabel="Start radio mix"
                 >
-                  <Radio size={19} color={palette.primary} />
+                  <Radio size={19} color="#FFFFFF" />
                 </YumaPressable>
               </View>
             ) : null}
           </View>
-        </YumaMorphingHeader>
+        </View>
 
         {/* Tracklist */}
         <View style={styles.body}>
@@ -296,6 +377,39 @@ export default function AlbumDetailScreen() {
           )}
         </View>
       </Animated.ScrollView>
+
+      {/* Pinned sticky top bar (compact album title fades in once scrolled past hero) */}
+      <View
+        pointerEvents="box-none"
+        style={[styles.stickyTopBar, { paddingTop: insets.top + Spacing.sm }]}
+      >
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: hexToRgba(palette.background, 0.88) },
+            stickyBarBgStyle,
+          ]}
+        />
+        <View style={styles.topNavRow}>
+          <YumaPressable
+            onPress={() => router.back()}
+            style={styles.navBtn}
+            accessibilityLabel="Go back"
+          >
+            <ArrowLeft size={20} color="#FFFFFF" />
+          </YumaPressable>
+
+          <Animated.Text
+            numberOfLines={1}
+            style={[styles.stickyTitle, { color: palette.onSurface }, stickyTitleStyle]}
+          >
+            {album?.title ?? ''}
+          </Animated.Text>
+
+          <View style={{ width: 42 }} />
+        </View>
+      </View>
     </View>
   );
 }
@@ -304,18 +418,51 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  heroWrap: {
+  heroBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    overflow: 'hidden',
+  },
+  heroFallbackBg: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroForeground: {
+    justifyContent: 'flex-end',
     paddingBottom: Spacing.lg,
   },
-  topNav: {
+  stickyTopBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    elevation: 20,
     paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.sm,
   },
-  backBtn: {
+  topNavRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  stickyTitle: {
+    flex: 1,
+    fontFamily: FontFamily.bold,
+    fontSize: 17,
+    textAlign: 'center',
+  },
+  navBtn: {
     width: 42,
     height: 42,
     borderRadius: 21,
+    backgroundColor: 'rgba(0,0,0,0.42)',
     borderWidth: 0.5,
+    borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -324,44 +471,47 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     gap: Spacing.sm,
   },
-  coverWrap: {
-    width: 210,
-    height: 210,
-    borderRadius: Radius.sheetList,
-    borderWidth: 0.5,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.xs,
-  },
-  coverImg: {
-    width: '100%',
-    height: '100%',
-  },
   title: {
     fontFamily: FontFamily.extrabold,
-    fontSize: 24,
-    lineHeight: 30,
+    fontSize: 30,
+    lineHeight: 36,
+    color: '#FFFFFF',
     textAlign: 'center',
-    letterSpacing: -0.4,
+    letterSpacing: -0.5,
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 8,
   },
   artist: {
     fontFamily: FontFamily.semibold,
     fontSize: 15,
+    color: 'rgba(255,255,255,0.9)',
+    textShadowColor: 'rgba(0,0,0,0.45)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
   },
-  meta: {
-    fontFamily: FontFamily.medium,
+  metaPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  metaPillText: {
+    fontFamily: FontFamily.semibold,
     fontSize: 12.5,
+    color: '#FFFFFF',
   },
   actionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm + 2,
-    marginTop: Spacing.sm,
+    gap: Spacing.sm + 4,
+    marginTop: Spacing.xs + 2,
   },
   playBtn: {
     height: 48,
-    paddingHorizontal: Spacing.lg + 4,
+    paddingHorizontal: Spacing.xl + 4,
     borderRadius: Radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
@@ -370,13 +520,15 @@ const styles = StyleSheet.create({
   },
   playBtnText: {
     fontFamily: FontFamily.bold,
-    fontSize: 15,
+    fontSize: 15.5,
   },
   iconActionBtn: {
     width: 48,
     height: 48,
     borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,0.14)',
     borderWidth: 0.5,
+    borderColor: 'rgba(255,255,255,0.18)',
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -17,7 +17,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -44,17 +44,14 @@ import {
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { songDao, type HistoryEntry } from '@/db';
+import { InnerTube, JioSaavn } from '@/services/api';
 import {
-  MAX_CACHE_BYTES,
-  clearAudioCache,
   deleteOfflineDownload,
   exportOfflineTrackToSaf,
-  getCacheStats,
   groupTracksByFolder,
   listOfflineDownloads,
   pickLocalAudioFiles,
   scanLocalAudioTracks,
-  type CacheStats,
   type OfflineDownloadEntry,
 } from '@/services/media';
 import { hexToRgba } from '@/theme/palette';
@@ -73,13 +70,6 @@ const TABS: Array<{ id: LibraryTab; label: string }> = [
   { id: 'local', label: 'Local' },
   { id: 'downloads', label: 'Downloads' },
 ];
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
-  const mb = bytes / (1024 * 1024);
-  if (mb < 1) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${mb.toFixed(mb >= 10 ? 0 : 1)} MB`;
-}
 
 export default function LibraryScreen() {
   const insets = useSafeAreaInsets();
@@ -109,15 +99,9 @@ export default function LibraryScreen() {
   const [isScanningLocal, setIsScanningLocal] = useState(false);
   const [localMessage, setLocalMessage] = useState<string | null>(null);
 
-  // Downloads & LRU cache state
-  const [cacheStats, setCacheStats] = useState<CacheStats>({
-    totalBytes: 0,
-    maxBytes: MAX_CACHE_BYTES,
-    entryCount: 0,
-    utilizationRatio: 0,
-    entries: [],
-  });
+  // Offline downloads state
   const [downloads, setDownloads] = useState<OfflineDownloadEntry[]>([]);
+  const attemptedArtistAvatarsRef = useRef<Set<string>>(new Set());
 
   // Create playlist modal
   const [createVisible, setCreateVisible] = useState(false);
@@ -133,7 +117,6 @@ export default function LibraryScreen() {
         localRows,
         topArtistRows,
         topAlbumRows,
-        stats,
         offlineRows,
       ] = await Promise.all([
         songDao.likedSongs(),
@@ -143,7 +126,6 @@ export default function LibraryScreen() {
         songDao.localSongs(),
         songDao.mostPlayedArtists(0, 40),
         songDao.mostPlayedAlbums(0, 40),
-        getCacheStats(),
         listOfflineDownloads(),
       ]);
 
@@ -154,7 +136,6 @@ export default function LibraryScreen() {
       setLocalTracks(localRows);
       setArtists(topArtistRows);
       setAlbums(topAlbumRows);
-      setCacheStats(stats);
       setDownloads(offlineRows);
     } catch {
       // Keep screen responsive
@@ -164,6 +145,80 @@ export default function LibraryScreen() {
   useEffect(() => {
     void loadAllData();
   }, [loadAllData]);
+
+  // Lazily backfill missing artist photos once per artist and persist to SQLite.
+  useEffect(() => {
+    if (activeTab !== 'artists' || artists.length === 0) return;
+    const missing = artists
+      .filter((a) => !a.thumbnailUrl && !attemptedArtistAvatarsRef.current.has(a.id))
+      .slice(0, 24);
+    if (missing.length === 0) return;
+
+    let cancelled = false;
+    const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+
+    void (async () => {
+      for (let i = 0; i < missing.length; i += 3) {
+        if (cancelled) return;
+        const batch = missing.slice(i, i + 3);
+        const updates = await Promise.all(
+          batch.map(async (artist) => {
+            attemptedArtistAvatarsRef.current.add(artist.id);
+            const targetKey = normalize(artist.name);
+            try {
+              let thumb: string | null = null;
+              let resolvedSource = artist.source ?? 'youtube';
+
+              if (resolvedSource === 'jiosaavn') {
+                const hits = await JioSaavn.searchArtists(artist.name, 3).catch(() => []);
+                const exact = hits.find((h) => normalize(h.name) === targetKey) ?? hits[0] ?? null;
+                thumb = exact?.thumbnailUrl ?? null;
+              }
+              if (!thumb) {
+                const ytRes = await InnerTube.search(artist.name, 'artists').catch(() => null);
+                const hits = ytRes?.artists ?? [];
+                const exact = hits.find((h) => normalize(h.name) === targetKey) ?? hits[0] ?? null;
+                if (exact?.thumbnailUrl) {
+                  thumb = exact.thumbnailUrl;
+                  resolvedSource = 'youtube';
+                }
+              }
+              if (!thumb && resolvedSource !== 'jiosaavn') {
+                const hits = await JioSaavn.searchArtists(artist.name, 3).catch(() => []);
+                const exact = hits.find((h) => normalize(h.name) === targetKey) ?? hits[0] ?? null;
+                if (exact?.thumbnailUrl) {
+                  thumb = exact.thumbnailUrl;
+                  resolvedSource = 'jiosaavn';
+                }
+              }
+
+              if (!thumb) return null;
+              const updated: ArtistRef = {
+                ...artist,
+                thumbnailUrl: thumb,
+                source: resolvedSource,
+              };
+              await songDao.upsertArtist(updated).catch(() => {});
+              return updated;
+            } catch {
+              return null;
+            }
+          })
+        );
+
+        if (cancelled) return;
+        const found = updates.filter((u): u is ArtistRef => u !== null);
+        if (found.length > 0) {
+          const byId = new Map(found.map((u) => [u.id, u]));
+          setArtists((prev) => prev.map((a) => byId.get(a.id) ?? a));
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, artists]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -222,13 +277,6 @@ export default function LibraryScreen() {
     } catch {
       setLocalMessage('Unable to open file picker.');
     }
-  }, [haptics]);
-
-  const handleClearCache = useCallback(async () => {
-    haptics.medium();
-    await clearAudioCache();
-    const stats = await getCacheStats();
-    setCacheStats(stats);
   }, [haptics]);
 
   const handleExportDownload = useCallback(
@@ -436,11 +484,6 @@ export default function LibraryScreen() {
     ]
   );
 
-  const cacheRatio = useMemo(() => {
-    if (!cacheStats.maxBytes) return 0;
-    return Math.min(1, cacheStats.totalBytes / cacheStats.maxBytes);
-  }, [cacheStats]);
-
   return (
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <AnimatedHomeBackground variant={appearance.homeBackground} isPlaying={isPlaying} />
@@ -598,49 +641,6 @@ export default function LibraryScreen() {
                 </View>
 
                 <View style={styles.bentoRow}>
-                  <YumaPressable
-                    onPress={() => {
-                      haptics.segmentTick();
-                      setActiveTab('downloads');
-                    }}
-                    pressedScale={0.96}
-                    style={[
-                      styles.bentoCard,
-                      {
-                        backgroundColor: palette.surfaceContainer,
-                        borderColor: palette.glassBorder,
-                      },
-                    ]}
-                  >
-                    <View pointerEvents="none" style={styles.bentoWatermark}>
-                      <RefreshCw size={74} color={hexToRgba(palette.onSurface, 0.08)} />
-                    </View>
-                    <View style={styles.bentoHeader}>
-                      <View
-                        style={[
-                          styles.bentoIconBadge,
-                          { backgroundColor: hexToRgba(palette.onSurface, 0.12) },
-                        ]}
-                      >
-                        <RefreshCw size={15} color={palette.onSurface} />
-                      </View>
-                      <View style={styles.bentoHeaderText}>
-                        <Text style={[styles.bentoTitle, { color: palette.onSurface }]}>
-                          Cached
-                        </Text>
-                        <Text
-                          numberOfLines={1}
-                          style={[styles.bentoSub, { color: palette.onSurfaceVariant }]}
-                        >
-                          Instant play
-                        </Text>
-                      </View>
-                    </View>
-                    <Text style={[styles.bentoCount, { color: palette.onSurface }]}>
-                      {cacheStats.entryCount}
-                    </Text>
-                  </YumaPressable>
-
                   <YumaPressable
                     onPress={() => {
                       haptics.segmentTick();
@@ -894,7 +894,11 @@ export default function LibraryScreen() {
                     onPress={() =>
                       router.push({
                         pathname: '/artist/[id]',
-                        params: { id: artist.id, source: artist.source ?? 'youtube' },
+                        params: {
+                          id: artist.id,
+                          name: artist.name,
+                          source: artist.source ?? 'youtube',
+                        },
                       })
                     }
                   />
@@ -1139,53 +1143,9 @@ export default function LibraryScreen() {
           </View>
         ) : null}
 
-        {/* DOWNLOADS & LRU CACHE TAB (4b) */}
+        {/* DOWNLOADS TAB */}
         {activeTab === 'downloads' ? (
           <View style={styles.sectionPadded}>
-            <YumaGlassCard borderRadius={Radius.segmentOuter} style={styles.infoCard}>
-              <View style={styles.infoTop}>
-                <View style={styles.infoTitleRow}>
-                  <Download size={19} color={palette.primary} />
-                  <Text style={[styles.infoTitle, { color: palette.onSurface }]}>
-                    Audio Stream Cache
-                  </Text>
-                </View>
-                <YumaPressable
-                  onPress={() => void handleClearCache()}
-                  style={[
-                    styles.smallGhostBtn,
-                    { backgroundColor: hexToRgba(palette.error, 0.14) },
-                  ]}
-                >
-                  <Trash2 size={14} color={palette.error} />
-                  <Text style={[styles.smallGhostText, { color: palette.error }]}>
-                    Clear
-                  </Text>
-                </YumaPressable>
-              </View>
-
-              <Text style={[styles.cacheNumbers, { color: palette.onSurfaceVariant }]}>
-                {formatBytes(cacheStats.totalBytes)} / {formatBytes(cacheStats.maxBytes)} ({cacheStats.entryCount} cached clips)
-              </Text>
-
-              <View
-                style={[
-                  styles.progressTrack,
-                  { backgroundColor: hexToRgba(palette.onSurface, 0.12) },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.progressFill,
-                    {
-                      width: `${Math.round(cacheRatio * 100)}%`,
-                      backgroundColor: palette.primary,
-                    },
-                  ]}
-                />
-              </View>
-            </YumaGlassCard>
-
             <SectionHeader
               title="Offline Tracks"
               subtitle={`${downloads.length} downloaded`}
