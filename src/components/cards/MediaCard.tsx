@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { Disc3, ListMusic, Music2, Play, UserRound } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { YumaPressable } from '@/components/yds';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -46,7 +46,9 @@ export const MediaCard = React.memo(function MediaCard({
   const isRound = shape === 'round' || kind === 'artist';
   const radius = isRound ? size / 2 : Radius.md + 2;
 
-  const upscaledUrl = imageUrl ? upscaleThumbnailUrl(imageUrl, 1200) ?? imageUrl : null;
+  // Size-matched decode (~5x less GPU RAM than 1200px) while staying razor-sharp on 3x screens.
+  const targetPx = Math.max(360, Math.min(640, Math.round(size * 3)));
+  const upscaledUrl = imageUrl ? upscaleThumbnailUrl(imageUrl, targetPx) ?? imageUrl : null;
   const [imgStage, setImgStage] = useState<'upscaled' | 'raw' | 'failed'>('upscaled');
 
   useEffect(() => {
@@ -96,7 +98,7 @@ export const MediaCard = React.memo(function MediaCard({
             cachePolicy="memory-disk"
             style={styles.art}
             contentFit="cover"
-            transition={200}
+            transition={Platform.OS === 'android' ? 0 : 180}
             onError={() => {
               if (imgStage === 'upscaled' && upscaledUrl !== imageUrl && imageUrl) {
                 setImgStage('raw');

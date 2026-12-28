@@ -20,7 +20,7 @@
   </p>
 
   <div>
-    <img src="https://img.shields.io/badge/Version-v0.1.5.31_(Build_6)-871cfb?style=for-the-badge&labelColor=111114" alt="Version v0.1.5.31" />
+    <img src="https://img.shields.io/badge/Version-v0.1.5.32_(Build_6)-871cfb?style=for-the-badge&labelColor=111114" alt="Version v0.1.5.32" />
     <img src="https://img.shields.io/badge/Expo-SDK_58-491dfa?style=for-the-badge&logo=expo&logoColor=white&labelColor=111114" alt="Expo SDK 58" />
     <img src="https://img.shields.io/badge/Platform-Android_12%2B_(arm64--v8a)-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=111114" alt="Android 12+" />
     <img src="https://img.shields.io/badge/Audio-FLAC_%7C_AAC_320k_%7C_MP3_%7C_Opus-c614fa?style=for-the-badge&labelColor=111114" alt="Audio Quality" />
@@ -133,7 +133,10 @@ No subscriptions. No ads. No forced login. Your YouTube Music session stays stri
 
 ## 📋 Release Notes
 
-### `v0.1.5.31` *(Latest OTA — `preview`, Android)*
+### `v0.1.5.32` *(Latest OTA — `preview`, Android)*
+- **Smoother Home scrolling (~5× less GPU RAM):** right-sized `MediaCard` artwork decodes (`clamp(size * 3, 360, 640)`, `transition={0}` on Android) and lowered `HeroCarousel`'s pre-blurred cross-fade copy to `480px` while keeping the sharp Hero image at `1200px`.
+
+### `v0.1.5.31`
 - **Hardened `CanvasVideoLayer` (`UnifiedPlayerSheet.tsx`) for background battery & cache safety:** pauses looping `expo-video` playback immediately on `AppState` background/lock-screen or audio pause, enables `useCaching: true` with `audioMixingMode = 'mixWithOthers'` and a `12 MB` buffer cap, respects `reduceMotion`, and ensures only one active Canvas decoder runs at a time (unmounting behind Lyrics and when collapsed/expanded).
 
 ### `v0.1.5.30`
@@ -258,7 +261,7 @@ No subscriptions. No ads. No forced login. Your YouTube Music session stays stri
 | Field | Value |
 | --- | --- |
 | **Package ID** | `com.shorty.player` |
-| **Version** | `0.1.5.31` (Base APK `0.1.5`, `versionCode: 6`) |
+| **Version** | `0.1.5.32` (Base APK `0.1.5`, `versionCode: 6`) |
 | **ABI** | `arm64-v8a` |
 | **EAS Project** | `devops69/shorty` (`1c1a8d91-6c49-426f-bd6b-192784bb748d`) |
 | **OTA Channel** | `preview` (`runtimeVersion: 0.1.5`) |

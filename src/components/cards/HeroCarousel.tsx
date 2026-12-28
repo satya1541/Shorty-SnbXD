@@ -179,10 +179,10 @@ const HeroParallaxSlide = React.memo(function HeroParallaxSlide({
               style={[StyleSheet.absoluteFill, blurStyle]}
             >
               <Image
-                source={{ uri: upscaleThumbnailUrl(item.imageUrl, 1200) ?? item.imageUrl }}
+                source={{ uri: upscaleThumbnailUrl(item.imageUrl, 480) ?? item.imageUrl }}
                 recyclingKey={`${item.id}_blur`}
                 cachePolicy="memory-disk"
-                blurRadius={Platform.OS === 'ios' ? 26 : 16}
+                blurRadius={Platform.OS === 'ios' ? 22 : 14}
                 style={StyleSheet.absoluteFill}
                 contentFit="cover"
               />
