@@ -3,8 +3,6 @@ import { router } from 'expo-router';
 import {
   ArrowLeft,
   CheckCircle2,
-  KeyRound,
-  Lock,
   LogIn,
   LogOut,
   ShieldCheck,
@@ -14,11 +12,11 @@ import {
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -336,14 +334,9 @@ export default function LoginScreen() {
   const lastFailedSignatureRef = useRef<string | null>(null);
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [showWebView, setShowWebView] = useState(
-    () => WebViewComp !== null && !activeAccount
-  );
-  const [addAnotherOpen, setAddAnotherOpen] = useState(false);
+  const [showWebView, setShowWebView] = useState(false);
   const hasLoadedOnceRef = useRef(false);
   const [webLoading, setWebLoading] = useState(true);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [manualCookie, setManualCookie] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [signedInAccount, setSignedInAccount] = useState<SavedAccount | null>(null);
@@ -389,7 +382,6 @@ export default function LoginScreen() {
       }
 
       capturingRef.current = true;
-      setIsSubmitting(true);
       setErrorMessage(null);
       setStatusMessage('Verifying YouTube Music session...');
 
@@ -434,8 +426,6 @@ export default function LoginScreen() {
         setStatusMessage(null);
         setErrorMessage(err instanceof Error ? err.message : 'Sign-in failed. Please try again.');
         haptics.reject();
-      } finally {
-        setIsSubmitting(false);
       }
     },
     [haptics, signInWithYouTubeCookies]
@@ -535,11 +525,54 @@ export default function LoginScreen() {
     }
   }, [continueAsGuest, haptics]);
 
+  const handleOpenWebLogin = useCallback(() => {
+    haptics.click();
+    cookieMapRef.current.clear();
+    visitorDataRef.current = null;
+    dataSyncIdRef.current = null;
+    poTokenRef.current = null;
+    lastFailedSignatureRef.current = null;
+    completedRef.current = false;
+    capturingRef.current = false;
+    hasLoadedOnceRef.current = false;
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setWebLoading(true);
+    setCaptured({
+      cookie: false,
+      visitorData: false,
+      dataSyncId: false,
+      poToken: false,
+    });
+    setShowWebView(true);
+  }, [haptics]);
+
+  const handleCloseWebLogin = useCallback(() => {
+    haptics.click();
+    webViewRef.current?.injectJavaScript(STOP_EXTRACTION_JS);
+    setShowWebView(false);
+    setWebLoading(false);
+  }, [haptics]);
+
   const handleLogoutPress = useCallback(async () => {
     haptics.medium();
     await signOut();
+    cookieMapRef.current.clear();
+    visitorDataRef.current = null;
+    dataSyncIdRef.current = null;
+    poTokenRef.current = null;
+    lastFailedSignatureRef.current = null;
+    completedRef.current = false;
+    capturingRef.current = false;
+    hasLoadedOnceRef.current = false;
+    setCaptured({
+      cookie: false,
+      visitorData: false,
+      dataSyncId: false,
+      poToken: false,
+    });
     setSignedInAccount(null);
-    setAddAnotherOpen(false);
+    setShowWebView(false);
     setStatusMessage('Logged out');
     setErrorMessage(null);
     if (router.canGoBack()) {
@@ -570,11 +603,24 @@ export default function LoginScreen() {
     [haptics, removeAccount]
   );
 
-  const capturedCount =
-    Number(captured.cookie) +
-    Number(captured.visitorData) +
-    Number(captured.dataSyncId) +
-    Number(captured.poToken);
+  const DARK_GOOGLE_INIT_JS = `
+    (function() {
+      try {
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (!meta) {
+          meta = document.createElement('meta');
+          meta.name = 'color-scheme';
+          meta.content = 'dark';
+          (document.head || document.documentElement).appendChild(meta);
+        }
+        document.documentElement.style.colorScheme = 'dark';
+        if (document.documentElement.style) {
+          document.documentElement.style.backgroundColor = '#131314';
+        }
+      } catch (e) {}
+    })();
+    true;
+  `;
 
   return (
     <View style={[styles.root, { backgroundColor: palette.background }]}>
@@ -603,40 +649,12 @@ export default function LoginScreen() {
 
           <View style={styles.topTitleWrap}>
             <Text numberOfLines={1} style={[styles.topTitle, { color: palette.onSurface }]}>
-              YouTube Music Auth
+              Account
             </Text>
             <Text numberOfLines={1} style={[styles.topSubtitle, { color: palette.onSurfaceVariant }]}>
               Sync library, likes & playlists
             </Text>
           </View>
-
-          {showWebView && WebViewComp ? (
-            <View
-              pointerEvents="none"
-              style={[
-                styles.tokenCountPill,
-                {
-                  backgroundColor:
-                    capturedCount > 0
-                      ? hexToRgba('#4ADE80', 0.14)
-                      : hexToRgba(palette.surfaceContainerHigh, 0.72),
-                  borderColor:
-                    capturedCount > 0
-                      ? hexToRgba('#4ADE80', 0.4)
-                      : palette.glassBorder,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.tokenCountText,
-                  { color: capturedCount > 0 ? '#4ADE80' : palette.onSurfaceVariant },
-                ]}
-              >
-                {capturedCount}/4
-              </Text>
-            </View>
-          ) : null}
 
           {isSignedIn ? (
             <YumaPressable
@@ -695,7 +713,7 @@ export default function LoginScreen() {
             </YumaGlassCard>
           ) : null}
 
-          {errorMessage ? (
+          {errorMessage && !showWebView ? (
             <YumaGlassCard
               backgroundColor={hexToRgba(palette.error, 0.14)}
               borderColor={hexToRgba(palette.error, 0.4)}
@@ -708,7 +726,7 @@ export default function LoginScreen() {
             </YumaGlassCard>
           ) : null}
 
-          {statusMessage && !signedInAccount ? (
+          {statusMessage && !signedInAccount && !showWebView ? (
             <YumaGlassCard style={styles.bannerCard}>
               <YumaArcLoader size="sm" color={palette.primary} />
               <Text style={[styles.bannerSub, { color: palette.onSurface, flex: 1 }]}>
@@ -769,187 +787,23 @@ export default function LoginScreen() {
             </View>
           ) : null}
 
-          {/* Embedded WebView — hidden once signed in unless user explicitly adds another account */}
-          {!signedInAccount && (!activeAccount || addAnotherOpen) ? (
-          <View style={styles.section}>
-            <SectionHeader
-              title="Sign in with Google"
-              subtitle="Cookies stay encrypted in device secure storage"
-            />
-            {showWebView && WebViewComp ? (
-              <YumaGlassCard style={styles.webViewCard}>
-                <View style={styles.webHeader}>
-                  <Lock size={14} color={captured.cookie ? '#4ADE80' : palette.primary} />
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.webHeaderText, { color: palette.onSurfaceVariant }]}
-                  >
-                    music.youtube.com
-                  </Text>
-                  <YumaPressable
-                    onPress={handleManualReadSession}
-                    style={[
-                      styles.capturePill,
-                      { backgroundColor: hexToRgba(palette.primary, 0.16) },
-                    ]}
-                  >
-                    <Text style={[styles.capturePillText, { color: palette.primary }]}>
-                      {captured.cookie ? 'Session Ready' : 'Read Session'}
-                    </Text>
-                  </YumaPressable>
-                </View>
-
-                <View style={styles.webContainer}>
-                  <WebViewComp
-                    ref={webViewRef}
-                    source={{ uri: YOUTUBE_LOGIN_URL }}
-                    userAgent={CLEAN_CHROME_USER_AGENT}
-                    sharedCookiesEnabled
-                    thirdPartyCookiesEnabled
-                    javaScriptEnabled
-                    domStorageEnabled
-                    setSupportMultipleWindows={false}
-                    onLoadStart={() => {
-                      // Never cover the email/password form on subsequent SPA transitions.
-                      if (!hasLoadedOnceRef.current) {
-                        setWebLoading(true);
-                      }
-                    }}
-                    onLoadEnd={() => {
-                      hasLoadedOnceRef.current = true;
-                      setWebLoading(false);
-                      webViewRef.current?.injectJavaScript(RESTART_EXTRACTION_JS);
-                    }}
-                    onError={() => {
-                      hasLoadedOnceRef.current = true;
-                      setWebLoading(false);
-                    }}
-                    onNavigationStateChange={handleNavigationChange}
-                    onMessage={handleWebViewMessage}
-                    injectedJavaScript={INITIAL_EXTRACTION_JS}
-                    style={styles.webView}
-                  />
-                  {webLoading && !hasLoadedOnceRef.current ? (
-                    <View
-                      pointerEvents="none"
-                      style={[
-                        styles.webOverlay,
-                        { backgroundColor: hexToRgba(palette.surface, 0.72) },
-                      ]}
-                    >
-                      <YumaArcLoader size="lg" color={palette.primary} />
-                      <Text style={[styles.webOverlayText, { color: palette.onSurface }]}>
-                        Loading Google Sign-In...
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                <View style={styles.webFooter}>
-                  <YumaPressable
-                    onPress={() => setShowWebView(false)}
-                    style={styles.switchModeLink}
-                  >
-                    <Text style={[styles.switchModeText, { color: palette.onSurfaceVariant }]}>
-                      Prefer pasting cookies manually?
-                    </Text>
-                  </YumaPressable>
-                </View>
-              </YumaGlassCard>
-            ) : (
-              <YumaGlassCard style={styles.fallbackCard}>
-                <View
-                  style={[
-                    styles.fallbackIcon,
-                    { backgroundColor: hexToRgba(palette.primary, 0.14) },
-                  ]}
-                >
-                  <KeyRound size={24} color={palette.primary} />
-                </View>
-                <Text style={[styles.fallbackTitle, { color: palette.onSurface }]}>
-                  {Platform.OS === 'web'
-                    ? 'Embedded Sign-In Unavailable on Web'
-                    : 'Manual Cookie Sign-In'}
-                </Text>
-                <Text style={[styles.fallbackDesc, { color: palette.onSurfaceVariant }]}>
-                  {Platform.OS === 'web'
-                    ? 'Browsers restrict embedded Google OAuth frames. Paste your YouTube Music cookie header below, or continue as a Guest to browse immediately.'
-                    : 'Paste a YouTube Music Cookie header (must include SAPISID or __Secure-3PAPISID) to connect your account.'}
-                </Text>
-
-                <TextInput
-                  value={manualCookie}
-                  onChangeText={setManualCookie}
-                  placeholder="SAPISID=...; __Secure-3PAPISID=...; ..."
-                  placeholderTextColor={hexToRgba(palette.onSurfaceVariant, 0.6)}
-                  multiline
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  style={[
-                    styles.cookieInput,
-                    {
-                      color: palette.onSurface,
-                      backgroundColor: hexToRgba(palette.surfaceContainerLowest, 0.7),
-                      borderColor: palette.outlineVariant,
-                    },
-                  ]}
-                />
-
-                <View style={styles.fallbackActions}>
-                  <YumaPressable
-                    disabled={isSubmitting}
-                    onPress={() =>
-                      void handleCookieSignIn(manualCookie, null, null, null, true)
-                    }
-                    style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
-                  >
-                    {isSubmitting ? (
-                      <YumaArcLoader size="sm" color={palette.onPrimary} />
-                    ) : (
-                      <>
-                        <LogIn size={18} color={palette.onPrimary} />
-                        <Text style={[styles.primaryBtnText, { color: palette.onPrimary }]}>
-                          Connect Account
-                        </Text>
-                      </>
-                    )}
-                  </YumaPressable>
-
-                  {WebViewComp ? (
-                    <YumaPressable
-                      onPress={() => setShowWebView(true)}
-                      style={[styles.secondaryBtn, { borderColor: palette.outlineVariant }]}
-                    >
-                      <Text style={[styles.secondaryBtnText, { color: palette.onSurface }]}>
-                        Use Embedded Browser
-                      </Text>
-                    </YumaPressable>
-                  ) : null}
-                </View>
-              </YumaGlassCard>
-            )}
-          </View>
-          ) : !signedInAccount && activeAccount ? (
+            {/* Account Actions */ }
+          {!signedInAccount && WebViewComp ? (
             <View style={styles.section}>
-              <YumaPressable
-                onPress={() => {
-                  haptics.click();
-                  setAddAnotherOpen(true);
-                  setShowWebView(WebViewComp !== null);
-                }}
-                style={[
-                  styles.secondaryBtn,
-                  {
-                    borderColor: palette.outlineVariant,
-                    backgroundColor: palette.surfaceContainer,
-                  },
-                ]}
-              >
-                <LogIn size={17} color={palette.primary} />
-                <Text style={[styles.secondaryBtnText, { color: palette.onSurface }]}>
-                  Add another Google account
-                </Text>
-              </YumaPressable>
+              <SectionHeader
+                title={activeAccount ? 'Add Account' : 'Sign in to YouTube Music'}
+                subtitle="Cookies stay encrypted on-device"
+              />
+              <YumaSegmentGroup>
+                <YumaPreferenceRow
+                  title={activeAccount ? 'Add another Google account' : 'Login'}
+                  description="Web browser"
+                  icon={<LogIn size={20} color={palette.primary} />}
+                  iconBackgroundColor={hexToRgba(palette.primary, 0.14)}
+                  showChevron
+                  onPress={handleOpenWebLogin}
+                />
+              </YumaSegmentGroup>
             </View>
           ) : null}
 
@@ -979,6 +833,102 @@ export default function LoginScreen() {
           </View>
         </ScrollView>
       </SafeAreaView>
+
+      {/* Full-screen dark Google Sign-In Modal */}
+      {WebViewComp ? (
+        <Modal
+          visible={showWebView}
+          animationType="slide"
+          presentationStyle="fullScreen"
+          statusBarTranslucent
+          onRequestClose={handleCloseWebLogin}
+        >
+          <View style={styles.modalRoot}>
+            <SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
+              <View style={styles.modalTopBar}>
+                <YumaPressable
+                  onPress={handleCloseWebLogin}
+                  hitSlop={10}
+                  style={styles.modalBackBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close Login"
+                >
+                  <ArrowLeft size={20} color="#FFFFFF" />
+                </YumaPressable>
+                <Text style={styles.modalTitle}>Login</Text>
+                {captured.cookie ? (
+                  <YumaPressable
+                    onPress={handleManualReadSession}
+                    style={styles.modalReadyPill}
+                  >
+                    <Text style={styles.modalReadyText}>Verify</Text>
+                  </YumaPressable>
+                ) : (
+                  <View style={styles.modalSpacer} />
+                )}
+              </View>
+
+              {statusMessage ? (
+                <View style={styles.modalStatusBar}>
+                  <YumaArcLoader size="sm" color="#A8C7FA" />
+                  <Text numberOfLines={1} style={styles.modalStatusText}>
+                    {statusMessage}
+                  </Text>
+                </View>
+              ) : errorMessage ? (
+                <View style={[styles.modalStatusBar, styles.modalErrorBar]}>
+                  <Text numberOfLines={2} style={styles.modalErrorText}>
+                    {errorMessage}
+                  </Text>
+                </View>
+              ) : null}
+
+              <View style={styles.modalWebWrap}>
+                <WebViewComp
+                  ref={webViewRef}
+                  source={{ uri: YOUTUBE_LOGIN_URL }}
+                  userAgent={CLEAN_CHROME_USER_AGENT}
+                  incognito
+                  sharedCookiesEnabled={false}
+                  thirdPartyCookiesEnabled
+                  javaScriptEnabled
+                  domStorageEnabled
+                  cacheEnabled={false}
+                  forceDarkOn
+                  setSupportMultipleWindows={false}
+                  injectedJavaScriptBeforeContentLoaded={DARK_GOOGLE_INIT_JS}
+                  injectedJavaScript={INITIAL_EXTRACTION_JS}
+                  onLoadStart={() => {
+                    if (!hasLoadedOnceRef.current) {
+                      setWebLoading(true);
+                    }
+                  }}
+                  onLoadEnd={() => {
+                    hasLoadedOnceRef.current = true;
+                    setWebLoading(false);
+                    webViewRef.current?.injectJavaScript(RESTART_EXTRACTION_JS);
+                  }}
+                  onError={() => {
+                    hasLoadedOnceRef.current = true;
+                    setWebLoading(false);
+                  }}
+                  onNavigationStateChange={handleNavigationChange}
+                  onMessage={handleWebViewMessage}
+                  style={styles.modalWebView}
+                />
+                {webLoading && !hasLoadedOnceRef.current ? (
+                  <View pointerEvents="none" style={styles.modalOverlay}>
+                    <YumaArcLoader size="lg" color="#A8C7FA" />
+                    <Text style={styles.modalOverlayText}>
+                      Loading Google Sign-In...
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            </SafeAreaView>
+          </View>
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -1083,147 +1033,94 @@ const styles = StyleSheet.create({
   removeBtn: {
     padding: 6,
   },
-  webViewCard: {
-    padding: Spacing.xs,
-    gap: Spacing.xs,
-  },
-  webHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 6,
-  },
-  webHeaderText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12.5,
+  modalRoot: {
     flex: 1,
+    backgroundColor: '#131314',
   },
-  capturePill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radius.pill,
+  modalSafe: {
+    flex: 1,
+    backgroundColor: '#131314',
   },
-  capturePillText: {
-    fontFamily: FontFamily.semibold,
-    fontSize: 11.5,
-  },
-  captureStatusRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    paddingHorizontal: Spacing.sm,
-    paddingBottom: 4,
-  },
-  statusChip: {
+  modalTopBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    gap: Spacing.sm,
+    backgroundColor: '#1B1B1F',
+  },
+  modalBackBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  modalTitle: {
+    flex: 1,
+    fontFamily: FontFamily.bold,
+    fontSize: 19,
+    color: '#FFFFFF',
+  },
+  modalReadyPill: {
+    paddingHorizontal: 14,
+    height: 32,
     borderRadius: Radius.pill,
-    borderWidth: 0.5,
+    backgroundColor: 'rgba(168,199,250,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+  modalReadyText: {
+    fontFamily: FontFamily.semibold,
+    fontSize: 13,
+    color: '#A8C7FA',
   },
-  statusChipText: {
+  modalSpacer: {
+    width: 38,
+  },
+  modalStatusBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    backgroundColor: '#1E2430',
+  },
+  modalStatusText: {
+    flex: 1,
     fontFamily: FontFamily.medium,
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 13,
+    color: '#D3E3FD',
   },
-  webContainer: {
-    height: 440,
-    borderRadius: Radius.md,
-    overflow: 'hidden',
+  modalErrorBar: {
+    backgroundColor: 'rgba(242,184,181,0.14)',
+  },
+  modalErrorText: {
+    flex: 1,
+    fontFamily: FontFamily.medium,
+    fontSize: 13,
+    color: '#F2B8B5',
+  },
+  modalWebWrap: {
+    flex: 1,
     position: 'relative',
+    backgroundColor: '#131314',
   },
-  webView: {
+  modalWebView: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#131314',
   },
-  webOverlay: {
+  modalOverlay: {
     ...StyleSheet.absoluteFill,
+    backgroundColor: '#131314',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.sm,
   },
-  webOverlayText: {
+  modalOverlayText: {
     fontFamily: FontFamily.medium,
     fontSize: 14,
-  },
-  webFooter: {
-    alignItems: 'center',
-    paddingVertical: 4,
-  },
-  switchModeLink: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-  },
-  switchModeText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12.5,
-  },
-  fallbackCard: {
-    padding: Spacing.lg,
-    gap: Spacing.md,
-    alignItems: 'center',
-  },
-  fallbackIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: Radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fallbackTitle: {
-    fontFamily: FontFamily.bold,
-    fontSize: 18,
-    textAlign: 'center',
-  },
-  fallbackDesc: {
-    fontFamily: FontFamily.regular,
-    fontSize: 13.5,
-    lineHeight: 20,
-    textAlign: 'center',
-  },
-  cookieInput: {
-    width: '100%',
-    minHeight: 88,
-    borderRadius: Radius.sm,
-    borderWidth: 0.75,
-    padding: Spacing.sm,
-    fontFamily: FontFamily.regular,
-    fontSize: 12.5,
-    textAlignVertical: 'top',
-  },
-  fallbackActions: {
-    width: '100%',
-    gap: Spacing.sm,
-  },
-  primaryBtn: {
-    height: Spacing.primaryActionHeight,
-    borderRadius: Radius.pill,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-  },
-  primaryBtnText: {
-    fontFamily: FontFamily.bold,
-    fontSize: 15,
-  },
-  secondaryBtn: {
-    height: 46,
-    borderRadius: Radius.pill,
-    borderWidth: 0.75,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryBtnText: {
-    fontFamily: FontFamily.semibold,
-    fontSize: 14,
+    color: '#E3E3E3',
   },
 });

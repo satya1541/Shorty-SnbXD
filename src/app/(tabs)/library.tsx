@@ -726,7 +726,11 @@ export default function LibraryScreen() {
             <View style={styles.sectionPadded}>
               <SectionHeader
                 title="Listening History"
-                subtitle={history.length > 0 ? `${history.length} recent plays` : undefined}
+                subtitle={
+                  history.length > 0
+                    ? `${Math.min(10, history.length)} recent songs`
+                    : undefined
+                }
               />
               {history.length > 0 ? (
                 <YumaGlassCard borderRadius={Radius.sheetList} style={styles.listCard}>

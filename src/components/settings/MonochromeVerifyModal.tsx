@@ -7,7 +7,7 @@
 
 import { CheckCircle2, ShieldCheck, X } from 'lucide-react-native';
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
@@ -98,75 +98,108 @@ export function MonochromeVerifyModal({
   return (
     <Modal
       visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
+      transparent
+      animationType="fade"
+      statusBarTranslucent
       onRequestClose={handleClose}
     >
-      <SafeAreaView style={[styles.root, { backgroundColor: palette.background }]} edges={['top', 'bottom']}>
-        <View style={[styles.header, { borderBottomColor: palette.outlineVariant }]}>
-          <View style={styles.headerLeft}>
-            <ShieldCheck size={20} color={palette.primary} />
-            <View>
-              <Text style={[styles.title, { color: palette.onSurface }]}>Verify Monochrome</Text>
-              <Text style={[styles.subtitle, { color: palette.onSurfaceVariant }]}>
-                Complete the check below to unlock FLAC streaming
-              </Text>
-            </View>
-          </View>
-          <YumaPressable
-            onPress={handleClose}
-            style={[styles.closeBtn, { backgroundColor: hexToRgba(palette.surfaceContainerHigh, 0.9) }]}
+      <View style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
+        <SafeAreaView edges={['bottom']} style={styles.sheetWrap}>
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: palette.surfaceContainer,
+                borderColor: palette.outlineVariant,
+              },
+            ]}
           >
-            <X size={20} color={palette.onSurface} />
-          </YumaPressable>
-        </View>
+            <View style={[styles.header, { borderBottomColor: hexToRgba(palette.outlineVariant, 0.5) }]}>
+              <View style={styles.headerLeft}>
+                <ShieldCheck size={19} color={palette.primary} />
+                <View style={styles.headerTextWrap}>
+                  <Text numberOfLines={1} style={[styles.title, { color: palette.onSurface }]}>
+                    Verify Monochrome
+                  </Text>
+                </View>
+              </View>
+              <YumaPressable
+                onPress={handleClose}
+                style={[styles.closeBtn, { backgroundColor: hexToRgba(palette.surfaceContainerHigh, 0.9) }]}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+              >
+                <X size={18} color={palette.onSurface} />
+              </YumaPressable>
+            </View>
 
-        {status === 'exchanging' ? (
-          <View style={styles.stateWrap}>
-            <ActivityIndicator size="large" color={palette.primary} />
-            <Text style={[styles.stateText, { color: palette.onSurface }]}>
-              Activating Monochrome session…
-            </Text>
-          </View>
-        ) : status === 'done' ? (
-          <View style={styles.stateWrap}>
-            <CheckCircle2 size={44} color="#4ADE80" />
-            <Text style={[styles.stateText, { color: palette.onSurface }]}>
-              Monochrome session active
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.webWrap}>
-            {errorMsg ? (
-              <View style={[styles.errorBanner, { backgroundColor: hexToRgba(palette.error, 0.14) }]}>
-                <Text style={[styles.errorText, { color: palette.error }]}>{errorMsg}</Text>
+            {status === 'exchanging' ? (
+              <View style={styles.stateWrap}>
+                <ActivityIndicator size="large" color={palette.primary} />
+                <Text style={[styles.stateText, { color: palette.onSurface }]}>
+                  Activating Monochrome session…
+                </Text>
               </View>
-            ) : null}
-            <WebView
-              source={{ uri: MONOCHROME_CHALLENGE_URL }}
-              injectedJavaScript={OBSERVE_TOKEN_JS}
-              onMessage={(e) => void handleMessage(e)}
-              onLoadStart={() => setLoading(true)}
-              onLoadEnd={() => setLoading(false)}
-              javaScriptEnabled
-              domStorageEnabled
-              startInLoadingState={false}
-              style={{ flex: 1, backgroundColor: palette.background }}
-            />
-            {loading ? (
-              <View style={[styles.loaderOverlay, { backgroundColor: hexToRgba(palette.background, 0.72) }]}>
-                <ActivityIndicator size="small" color={palette.primary} />
+            ) : status === 'done' ? (
+              <View style={styles.stateWrap}>
+                <CheckCircle2 size={42} color="#4ADE80" />
+                <Text style={[styles.stateText, { color: palette.onSurface }]}>
+                  Monochrome session active
+                </Text>
               </View>
-            ) : null}
+            ) : (
+              <View style={styles.webWrap}>
+                {errorMsg ? (
+                  <View style={[styles.errorBanner, { backgroundColor: hexToRgba(palette.error, 0.14) }]}>
+                    <Text style={[styles.errorText, { color: palette.error }]}>{errorMsg}</Text>
+                  </View>
+                ) : null}
+                <WebView
+                  source={{ uri: MONOCHROME_CHALLENGE_URL }}
+                  injectedJavaScript={OBSERVE_TOKEN_JS}
+                  onMessage={(e) => void handleMessage(e)}
+                  onLoadStart={() => setLoading(true)}
+                  onLoadEnd={() => setLoading(false)}
+                  javaScriptEnabled
+                  domStorageEnabled
+                  startInLoadingState={false}
+                  style={{ flex: 1, backgroundColor: palette.surfaceContainer }}
+                />
+                {loading ? (
+                  <View
+                    style={[
+                      styles.loaderOverlay,
+                      { backgroundColor: hexToRgba(palette.surfaceContainer, 0.78) },
+                    ]}
+                  >
+                    <ActivityIndicator size="small" color={palette.primary} />
+                  </View>
+                ) : null}
+              </View>
+            )}
           </View>
-        )}
-      </SafeAreaView>
+        </SafeAreaView>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.lg,
+  },
+  sheetWrap: {
+    width: '100%',
+  },
+  card: {
+    borderRadius: Radius.sheetList,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -182,9 +215,12 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingRight: Spacing.sm,
   },
+  headerTextWrap: {
+    flex: 1,
+  },
   title: {
     fontFamily: FontFamily.semibold,
-    fontSize: 16,
+    fontSize: 15.5,
   },
   subtitle: {
     fontFamily: FontFamily.regular,
@@ -192,24 +228,27 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   closeBtn: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  webWrap: { flex: 1, position: 'relative' },
+  webWrap: {
+    height: 120,
+    position: 'relative',
+  },
   loaderOverlay: {
     ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stateWrap: {
-    flex: 1,
+    height: 100,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.md,
-    paddingHorizontal: Spacing.lg,
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.md,
   },
   stateText: {
     fontFamily: FontFamily.medium,

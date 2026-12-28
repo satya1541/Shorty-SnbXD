@@ -1309,7 +1309,7 @@ export function UnifiedPlayerSheet() {
   const segments = useSegments();
   const pathname = usePathname();
   const isOnTabs = segments[0] === '(tabs)' || (segments.length as number) === 0;
-  const hideMiniOnRoute = segments[0] === 'video' || segments[0] === 'login';
+  const hideMiniOnRoute = segments[0] === 'login';
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { progress, setOpen } = useBackdropRecession();

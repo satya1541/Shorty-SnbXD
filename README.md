@@ -20,7 +20,7 @@
   </p>
 
   <div>
-    <img src="https://img.shields.io/badge/Version-v0.1.5.25_(Build_6)-871cfb?style=for-the-badge&labelColor=111114" alt="Version v0.1.5.25" />
+    <img src="https://img.shields.io/badge/Version-v0.1.5.28_(Build_6)-871cfb?style=for-the-badge&labelColor=111114" alt="Version v0.1.5.28" />
     <img src="https://img.shields.io/badge/Expo-SDK_58-491dfa?style=for-the-badge&logo=expo&logoColor=white&labelColor=111114" alt="Expo SDK 58" />
     <img src="https://img.shields.io/badge/Platform-Android_12%2B_(arm64--v8a)-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=111114" alt="Android 12+" />
     <img src="https://img.shields.io/badge/Audio-FLAC_%7C_AAC_320k_%7C_MP3_%7C_Opus-c614fa?style=for-the-badge&labelColor=111114" alt="Audio Quality" />
@@ -133,7 +133,19 @@ No subscriptions. No ads. No forced login. Your YouTube Music session stays stri
 
 ## 📋 Release Notes
 
-### `v0.1.5.25` *(Latest OTA — `preview`, Android)*
+### `v0.1.5.28` *(Latest OTA — `preview`, Android)*
+- **Removed Manual Cookie Sign-In** UI and unused code from `login.tsx` while keeping the WebView token capture flow intact.
+- Shrunk **Monochrome verification modal** (`MonochromeVerifyModal.tsx`) into an ultra-compact centered card (`120px` WebView, single-line header, tap outside or `X` to close).
+
+### `v0.1.5.27`
+- Redesigned **Google Sign-In** (`login.tsx`) into a clean **Account** screen with a full-screen **dark-mode WebView modal** (`forceDarkOn`, `color-scheme: dark`, minimal `< Login` header).
+- Fixed **auto-relogin after logout** by enabling `incognito`, `sharedCookiesEnabled={false}`, `cacheEnabled={false}`, and resetting captured auth refs on logout.
+- Removed stale `segments[0] === 'video'` check in `UnifiedPlayerSheet.tsx`.
+
+### `v0.1.5.26`
+- Fixed **duplicated Listening History**: `recordPlayEvent()` now merges same-song flushes within 5 minutes (preserving Recap play time & counts), `getHistory()` deduplicates by `song_id` keeping the most recent entry, and `library.tsx` updates the count label.
+
+### `v0.1.5.25`
 - **Lint & runtime safety cleanup:** fixed `react-hooks/static-components` in `login.tsx` (hoisted WebView loader to module scope), `react-hooks/purity` in `AudioContext.tsx`, duplicate type re-exports in `db/dao.ts`, `import/first` reordering in `UnifiedPlayerSheet.tsx`, `import/no-duplicates` in `_layout.tsx`, and removed 22 unused variables/imports (`npx expo lint` `220 → 171` total issues, `tsc --noEmit` exits `0`).
 
 ### `v0.1.5.24`
@@ -234,7 +246,7 @@ No subscriptions. No ads. No forced login. Your YouTube Music session stays stri
 | Field | Value |
 | --- | --- |
 | **Package ID** | `com.shorty.player` |
-| **Version** | `0.1.5.25` (Base APK `0.1.5`, `versionCode: 6`) |
+| **Version** | `0.1.5.28` (Base APK `0.1.5`, `versionCode: 6`) |
 | **ABI** | `arm64-v8a` |
 | **EAS Project** | `devops69/shorty` (`1c1a8d91-6c49-426f-bd6b-192784bb748d`) |
 | **OTA Channel** | `preview` (`runtimeVersion: 0.1.5`) |

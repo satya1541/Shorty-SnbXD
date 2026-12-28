@@ -328,6 +328,9 @@ export async function setInLibrary(
 
 /**
  * Records a listening event in `event` and increments `song.total_play_time_ms`.
+ * Merges consecutive flushes for the same song within 5 minutes (e.g. AppState
+ * background/lock-screen flushes during a single play) so history and play counts
+ * don't fill up with duplicate entries.
  */
 export async function recordPlayEvent(
   song: Track,
@@ -341,10 +344,27 @@ export async function recordPlayEvent(
   const conn = await ensureDb(db);
   await conn.withTransactionAsync(async () => {
     await upsertSong(song, conn);
-    await conn.runAsync(
-      'INSERT INTO event (song_id, timestamp, play_time_ms) VALUES (?, ?, ?)',
-      [song.id, timestampMs, safePlayTime]
-    );
+    const latest = await conn.getFirstAsync<{
+      id: number;
+      song_id: string;
+      timestamp: number;
+    }>('SELECT id, song_id, timestamp FROM event ORDER BY timestamp DESC, id DESC LIMIT 1');
+
+    if (
+      latest &&
+      latest.song_id === song.id &&
+      Math.abs(timestampMs - latest.timestamp) <= 5 * 60_000
+    ) {
+      await conn.runAsync(
+        'UPDATE event SET play_time_ms = play_time_ms + ?, timestamp = ? WHERE id = ?',
+        [safePlayTime, Math.max(latest.timestamp, timestampMs), latest.id]
+      );
+    } else {
+      await conn.runAsync(
+        'INSERT INTO event (song_id, timestamp, play_time_ms) VALUES (?, ?, ?)',
+        [song.id, timestampMs, safePlayTime]
+      );
+    }
     await conn.runAsync(
       'UPDATE song SET total_play_time_ms = total_play_time_ms + ? WHERE id = ?',
       [safePlayTime, song.id]
@@ -1214,6 +1234,13 @@ export async function getHistory(
             e.play_time_ms AS event_play_time_ms
      FROM event e
      JOIN song s ON s.id = e.song_id
+     WHERE e.id = (
+       SELECT e2.id
+       FROM event e2
+       WHERE e2.song_id = e.song_id
+       ORDER BY e2.timestamp DESC, e2.id DESC
+       LIMIT 1
+     )
      ORDER BY e.timestamp DESC, e.id DESC
      LIMIT ?`,
     [limit]
