@@ -30,6 +30,7 @@ import React, {
   type ComponentRef,
 } from 'react';
 import {
+  AppState,
   BackHandler,
   Dimensions,
   FlatList,
@@ -122,12 +123,70 @@ interface CarouselEntry {
 // Optional muted looping Canvas video layer (expo-video)
 // ---------------------------------------------------------------------------
 
-function CanvasVideoLayer({ url, dimOpacity = 0.42 }: { url: string; dimOpacity?: number }) {
-  const player = useVideoPlayer(url, (p) => {
+function CanvasVideoLayer({
+  url,
+  dimOpacity = 0.42,
+  active = true,
+}: {
+  url: string;
+  dimOpacity?: number;
+  active?: boolean;
+}) {
+  const [isAppActive, setIsAppActive] = useState<boolean>(
+    () => (AppState.currentState ?? 'active') === 'active'
+  );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setIsAppActive(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
+
+  const shouldPlay = active && isAppActive;
+  const shouldPlayRef = useRef<boolean>(shouldPlay);
+  useEffect(() => {
+    shouldPlayRef.current = shouldPlay;
+  }, [shouldPlay]);
+
+  const videoSource = useMemo(
+    () => ({
+      uri: url,
+      useCaching: true,
+    }),
+    [url]
+  );
+
+  const player = useVideoPlayer(videoSource, (p) => {
     p.loop = true;
     p.muted = true;
-    p.play();
+    p.audioMixingMode = 'mixWithOthers';
+    try {
+      p.bufferOptions = {
+        preferredForwardBufferDuration: 10,
+        minBufferForPlayback: 0.5,
+        prioritizeTimeOverSizeThreshold: false,
+        maxBufferBytes: 12 * 1024 * 1024,
+      };
+    } catch {
+      // Ignore if unsupported by the active runtime.
+    }
+    if (shouldPlayRef.current) {
+      p.play();
+    }
   });
+
+  useEffect(() => {
+    try {
+      if (shouldPlay) {
+        player.play();
+      } else {
+        player.pause();
+      }
+    } catch {
+      // Ignore if player is already released during unmount.
+    }
+  }, [player, shouldPlay]);
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -153,6 +212,7 @@ function CanvasVideoLayer({ url, dimOpacity = 0.42 }: { url: string; dimOpacity?
 // ---------------------------------------------------------------------------
 
 const AmbientBackdrop = React.memo(function AmbientBackdrop({
+  isPlaying = false,
   artworkUrl,
   canvasUrl,
   isLyricsOpen = false,
@@ -169,7 +229,12 @@ const AmbientBackdrop = React.memo(function AmbientBackdrop({
   // while staying cheap in GPU RAM with zero live blur-radius animation.
   const blurArt = artworkUrl ? upscaleThumbnailUrl(artworkUrl, 600) ?? artworkUrl : null;
   const showCanvas = Boolean(
-    canvasUrl && appearance.canvasEnabled && Platform.OS !== 'web' && !isLyricsOpen
+    canvasUrl &&
+      appearance.canvasEnabled &&
+      !appearance.reduceMotion &&
+      Platform.OS !== 'web' &&
+      !isLyricsOpen &&
+      isExpanded
   );
 
   return (
@@ -208,7 +273,11 @@ const AmbientBackdrop = React.memo(function AmbientBackdrop({
       ) : null}
 
       {showCanvas && canvasUrl ? (
-        <CanvasVideoLayer url={canvasUrl} dimOpacity={palette.isDark ? 0.36 : 0.24} />
+        <CanvasVideoLayer
+          url={canvasUrl}
+          dimOpacity={palette.isDark ? 0.36 : 0.24}
+          active={isPlaying && isExpanded}
+        />
       ) : null}
 
       {/* Balanced scrim: recognizable blurred art behind Player, slightly softer/deeper
@@ -2376,8 +2445,16 @@ export function UnifiedPlayerSheet() {
           accessibilityRole="button"
           accessibilityLabel={`Now playing ${currentTrack.title} by ${currentTrack.artist}. Tap to expand player.`}
         >
-            {canvasUrl && Platform.OS !== 'web' ? (
-              <CanvasVideoLayer url={canvasUrl} dimOpacity={0.56} />
+            {canvasUrl &&
+            Platform.OS !== 'web' &&
+            !isExpanded &&
+            !hideMiniOnRoute &&
+            !appearance.reduceMotion ? (
+              <CanvasVideoLayer
+                url={canvasUrl}
+                dimOpacity={0.56}
+                active={isPlaying}
+              />
             ) : null}
             {useStaticBlur ? (
               <BlurView
@@ -2489,6 +2566,7 @@ export function UnifiedPlayerSheet() {
           >
             {appearance.livePlayerBackground ? (
               <AmbientBackdrop
+                isPlaying={isPlaying}
                 artworkUrl={currentTrack.thumbnailUrl}
                 canvasUrl={canvasUrl}
                 isLyricsOpen={overlayTab === 'lyrics'}

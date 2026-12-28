@@ -3,6 +3,7 @@
  * Faithfully ports YumaPlayer's PlayerWatchNextOps.kt and 17-client stream resolution ladder.
  */
 
+import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import type {
   Album,
   Artist,
@@ -14,7 +15,6 @@ import type {
   StreamResult,
   WatchEndpoint,
 } from '@/types/music';
-import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import { cleanVideoId, fetchWithTimeout, isValidVideoId } from '../utils';
 import {
   buildClientContext,
@@ -603,9 +603,9 @@ export const InnerTube = {
     const body: Record<string, unknown> = continuation
       ? { continuation }
       : {
-          query: trimmed,
-          ...(filter ? { params: SEARCH_FILTER_PARAMS[filter] } : {}),
-        };
+        query: trimmed,
+        ...(filter ? { params: SEARCH_FILTER_PARAMS[filter] } : {}),
+      };
     const data = await postInnerTube('WEB_REMIX', 'search', body);
     return parseSearchResponse(data);
   },
@@ -923,10 +923,10 @@ export const InnerTube = {
             signal,
             ...(isVision
               ? {
-                  localeOverride: { hl: 'en', gl: 'IN' },
-                  visitorDataOverride: anonVisitor || null,
-                  minimalHeaders: true,
-                }
+                localeOverride: { hl: 'en', gl: 'IN' },
+                visitorDataOverride: anonVisitor || null,
+                minimalHeaders: true,
+              }
               : {}),
           }
         );
