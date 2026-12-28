@@ -13,12 +13,19 @@ import {
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
-  ScrollView,
+  Platform,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MediaCard, ShimmerBox, ShimmerSongRows, SongRow } from '@/components/cards';
@@ -26,13 +33,13 @@ import {
   AnimatedHomeBackground,
   SectionHeader,
   YumaGlassCard,
-  YumaMorphingHeader,
   YumaPressable,
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { songDao } from '@/db';
 import { InnerTube, JioSaavn } from '@/services/api';
+import { upscaleThumbnailUrl } from '@/services/api/utils';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 import type { Artist, Track } from '@/types/music';
@@ -54,6 +61,7 @@ function normArtistName(raw?: string | null): string {
 
 export default function ArtistDetailScreen() {
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
   const { id, name, source } = useLocalSearchParams<{
     id?: string;
     name?: string;
@@ -180,6 +188,54 @@ export default function ArtistDetailScreen() {
   }, [loadArtist]);
 
   const topSongs = useMemo<Track[]>(() => artist?.topSongs ?? [], [artist]);
+  const heroHeight = Math.round(Math.min(480, Math.max(390, windowWidth * 1.12)));
+  const rawHeroUrl = artist?.bannerUrl ?? artist?.thumbnailUrl ?? null;
+  const heroImageUrl = rawHeroUrl ? upscaleThumbnailUrl(rawHeroUrl, 1440) ?? rawHeroUrl : null;
+  const stickyStart = Math.max(120, heroHeight - 210);
+  const stickyEnd = Math.max(stickyStart + 60, heroHeight - 115);
+
+  // Full-bleed hero image scroll animation (artist hero.mp4 parity):
+  // - Scroll down through songs: calm parallax upward + subtle zoom + GPU cross-fade to pre-blurred copy
+  // - Pull down / overscroll: elastic stretch-zoom pinned cleanly to the top edge
+  const heroMediaStyle = useAnimatedStyle(() => {
+    const y = scrollY.value;
+    if (appearance.reduceMotion) {
+      return { transform: [{ translateY: 0 }, { scale: 1 }] };
+    }
+    if (y < 0) {
+      const pullScale = interpolate(y, [-180, 0], [1.22, 1], Extrapolation.CLAMP);
+      return {
+        transform: [{ translateY: 0 }, { scale: pullScale }],
+      };
+    }
+    const translateY = -Math.min(y * 0.28, heroHeight * 0.35);
+    const scale = interpolate(y, [0, 320], [1, 1.08], Extrapolation.CLAMP);
+    return {
+      transform: [{ translateY }, { scale }],
+    };
+  });
+
+  // Cross-fade into pre-blurred layer on scroll (zero live blur-radius recomputation = locked 60fps).
+  const heroBlurStyle = useAnimatedStyle(() => {
+    const op = interpolate(scrollY.value, [10, 190], [0, 1], Extrapolation.CLAMP);
+    return { opacity: op };
+  });
+
+  const heroDarkenStyle = useAnimatedStyle(() => {
+    const op = interpolate(scrollY.value, [40, 320], [0, 0.72], Extrapolation.CLAMP);
+    return { opacity: op };
+  });
+
+  const stickyBarBgStyle = useAnimatedStyle(() => {
+    const op = interpolate(scrollY.value, [stickyStart, stickyEnd], [0, 1], Extrapolation.CLAMP);
+    return { opacity: op };
+  });
+
+  const stickyTitleStyle = useAnimatedStyle(() => {
+    const op = interpolate(scrollY.value, [stickyStart + 18, stickyEnd], [0, 1], Extrapolation.CLAMP);
+    const ty = interpolate(scrollY.value, [stickyStart + 18, stickyEnd], [8, 0], Extrapolation.CLAMP);
+    return { opacity: op, transform: [{ translateY: ty }] };
+  });
 
   const handleToggleBlock = useCallback(async () => {
     if (!artist) return;
@@ -209,6 +265,74 @@ export default function ArtistDetailScreen() {
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <AnimatedHomeBackground variant={appearance.homeBackground} isPlaying={isPlaying} />
 
+      {/* Fixed full-bleed Artist Hero image behind ScrollView (sharp -> pre-blurred GPU cross-fade) */}
+      <View pointerEvents="none" style={[styles.heroBackdrop, { height: heroHeight + 40 }]}>
+        <Animated.View style={[StyleSheet.absoluteFill, heroMediaStyle]}>
+          {heroImageUrl ? (
+            <>
+              <Image
+                source={{ uri: heroImageUrl }}
+                cachePolicy="memory-disk"
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                contentPosition="top center"
+                transition={220}
+              />
+              <Animated.View style={[StyleSheet.absoluteFill, heroBlurStyle]}>
+                <Image
+                  source={{ uri: heroImageUrl }}
+                  cachePolicy="memory-disk"
+                  blurRadius={Platform.OS === 'ios' ? 28 : 16}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="cover"
+                  contentPosition="top center"
+                />
+              </Animated.View>
+            </>
+          ) : loading ? (
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: palette.background }]} />
+          ) : (
+            <View
+              style={[
+                styles.heroFallbackBg,
+                { backgroundColor: palette.surfaceContainerHigh },
+              ]}
+            >
+              <UserRound size={88} color={hexToRgba(palette.onSurface, 0.24)} />
+            </View>
+          )}
+        </Animated.View>
+
+        {/* Top legibility vignette */}
+        <LinearGradient
+          colors={[hexToRgba('#000000', 0.45), 'transparent']}
+          locations={[0, 0.3]}
+          style={StyleSheet.absoluteFill}
+        />
+
+        {/* Smooth bottom dissolve into page background */}
+        <LinearGradient
+          colors={[
+            'transparent',
+            hexToRgba(palette.background, 0.16),
+            hexToRgba(palette.background, 0.52),
+            hexToRgba(palette.background, 0.86),
+            palette.background,
+          ]}
+          locations={[0.42, 0.62, 0.78, 0.91, 1]}
+          style={StyleSheet.absoluteFill}
+        />
+
+        {/* Progressive scroll darken for crisp song-row contrast */}
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: palette.background },
+            heroDarkenStyle,
+          ]}
+        />
+      </View>
+
       <Animated.ScrollView
         showsVerticalScrollIndicator={false}
         onScroll={onArtistScroll}
@@ -217,98 +341,25 @@ export default function ArtistDetailScreen() {
           paddingBottom: insets.bottom + BOTTOM_CLEARANCE,
         }}
       >
-        {/* Morphing Artist Hero (YumaMorphingHeader.kt parity) */}
-        <YumaMorphingHeader
-          imageUrl={artist?.bannerUrl ?? artist?.thumbnailUrl}
-          scrollY={scrollY}
-          type="artist"
-          loading={loading && !artist}
-        >
-          <View style={[styles.topNav, { paddingTop: insets.top + Spacing.sm, position: 'absolute', top: 0, left: 0, right: 0 }]}>
-            <YumaPressable
-              onPress={() => router.back()}
-              style={[
-                styles.navBtn,
-                {
-                  backgroundColor: hexToRgba(palette.background, 0.56),
-                  borderColor: palette.glassBorder,
-                },
-              ]}
-              accessibilityLabel="Go back"
-            >
-              <ArrowLeft size={20} color={palette.onSurface} />
-            </YumaPressable>
-
-            {artist ? (
-              <YumaPressable
-                onPress={() => void handleToggleBlock()}
-                style={[
-                  styles.blockBtn,
-                  {
-                    backgroundColor: blocked
-                      ? hexToRgba(palette.error, 0.22)
-                      : hexToRgba(palette.background, 0.56),
-                    borderColor: blocked
-                      ? hexToRgba(palette.error, 0.48)
-                      : palette.glassBorder,
-                  },
-                ]}
-              >
-                {blocked ? (
-                  <Check size={15} color={palette.error} />
-                ) : (
-                  <Ban size={15} color={palette.onSurface} />
-                )}
-                <Text
-                  style={[
-                    styles.blockText,
-                    { color: blocked ? palette.error : palette.onSurface },
-                  ]}
-                >
-                  {blocked ? 'Blocked' : 'Block'}
-                </Text>
-              </YumaPressable>
-            ) : null}
-          </View>
-
+        {/* Full-bleed Artist Hero Foreground */}
+        <View style={[styles.heroForeground, { minHeight: heroHeight }]}>
           <View style={styles.heroContent}>
             {loading && !artist ? (
               <>
-                <ShimmerBox width={156} height={156} borderRadius={78} />
-                <ShimmerBox width={210} height={28} borderRadius={10} style={{ marginTop: 6 }} />
-                <ShimmerBox width={118} height={14} borderRadius={7} />
-                <ShimmerBox width={128} height={42} borderRadius={21} style={{ marginTop: 8 }} />
+                <ShimmerBox width={220} height={32} borderRadius={10} />
+                <ShimmerBox width={112} height={22} borderRadius={11} style={{ marginTop: 4 }} />
+                <ShimmerBox width={168} height={48} borderRadius={24} style={{ marginTop: 10 }} />
               </>
             ) : (
               <>
-                <View
-                  style={[
-                    styles.avatarWrap,
-                    {
-                      backgroundColor: palette.surfaceContainerHigh,
-                      borderColor: palette.glassBorder,
-                    },
-                  ]}
-                >
-                  {artist?.thumbnailUrl ? (
-                    <Image
-                      source={{ uri: artist.thumbnailUrl }}
-                      style={styles.avatarImg}
-                      contentFit="cover"
-                    />
-                  ) : (
-                    <UserRound size={58} color={palette.onSurfaceVariant} />
-                  )}
-                </View>
-
-                <Text style={[styles.title, { color: palette.onSurface }]}>
+                <Text numberOfLines={2} style={styles.title}>
                   {artist?.name ?? 'Artist unavailable'}
                 </Text>
 
                 {artist?.subscriberCount ? (
-                  <Text style={[styles.meta, { color: palette.onSurfaceVariant }]}>
-                    {artist.subscriberCount}
-                  </Text>
+                  <View style={styles.metaPill}>
+                    <Text style={styles.metaPillText}>{artist.subscriberCount}</Text>
+                  </View>
                 ) : null}
               </>
             )}
@@ -316,46 +367,34 @@ export default function ArtistDetailScreen() {
             {topSongs.length > 0 ? (
               <View style={styles.actionsRow}>
                 <YumaPressable
+                  onPress={handleShuffle}
+                  style={styles.iconActionBtn}
+                  accessibilityLabel="Shuffle top songs"
+                >
+                  <Shuffle size={19} color="#FFFFFF" />
+                </YumaPressable>
+
+                <YumaPressable
                   onPress={() => void playQueueList(topSongs, 0, artist?.name ?? 'Artist')}
                   style={[styles.playBtn, { backgroundColor: palette.primary }]}
                 >
                   <Play size={18} color={palette.onPrimary} fill={palette.onPrimary} />
                   <Text style={[styles.playBtnText, { color: palette.onPrimary }]}>
-                    Play Top
+                    Play
                   </Text>
                 </YumaPressable>
 
                 <YumaPressable
-                  onPress={handleShuffle}
-                  style={[
-                    styles.iconActionBtn,
-                    {
-                      backgroundColor: palette.glassBackground,
-                      borderColor: palette.glassBorder,
-                    },
-                  ]}
-                  accessibilityLabel="Shuffle top songs"
-                >
-                  <Shuffle size={19} color={palette.onSurface} />
-                </YumaPressable>
-
-                <YumaPressable
                   onPress={() => void startRadio(topSongs[0])}
-                  style={[
-                    styles.iconActionBtn,
-                    {
-                      backgroundColor: palette.glassBackground,
-                      borderColor: palette.glassBorder,
-                    },
-                  ]}
+                  style={styles.iconActionBtn}
                   accessibilityLabel="Start artist radio"
                 >
-                  <Radio size={19} color={palette.primary} />
+                  <Radio size={19} color="#FFFFFF" />
                 </YumaPressable>
               </View>
             ) : null}
           </View>
-        </YumaMorphingHeader>
+        </View>
 
         <View style={styles.sections}>
           {/* Top Songs */}
@@ -495,6 +534,68 @@ export default function ArtistDetailScreen() {
           })()}
         </View>
       </Animated.ScrollView>
+
+      {/* Pinned sticky top bar (compact artist title fades in once scrolled past hero) */}
+      <View
+        pointerEvents="box-none"
+        style={[styles.stickyTopBar, { paddingTop: insets.top + Spacing.sm }]}
+      >
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: hexToRgba(palette.background, 0.88) },
+            stickyBarBgStyle,
+          ]}
+        />
+        <View style={styles.topNavRow}>
+          <YumaPressable
+            onPress={() => router.back()}
+            style={styles.navBtn}
+            accessibilityLabel="Go back"
+          >
+            <ArrowLeft size={20} color="#FFFFFF" />
+          </YumaPressable>
+
+          <Animated.Text
+            numberOfLines={1}
+            style={[styles.stickyTitle, { color: palette.onSurface }, stickyTitleStyle]}
+          >
+            {artist?.name ?? ''}
+          </Animated.Text>
+
+          {artist ? (
+            <YumaPressable
+              onPress={() => void handleToggleBlock()}
+              style={[
+                styles.blockBtn,
+                blocked
+                  ? {
+                      backgroundColor: hexToRgba(palette.error, 0.24),
+                      borderColor: hexToRgba(palette.error, 0.5),
+                    }
+                  : null,
+              ]}
+            >
+              {blocked ? (
+                <Check size={15} color={palette.error} />
+              ) : (
+                <Ban size={15} color="#FFFFFF" />
+              )}
+              <Text
+                style={[
+                  styles.blockText,
+                  { color: blocked ? palette.error : '#FFFFFF' },
+                ]}
+              >
+                {blocked ? 'Blocked' : 'Block'}
+              </Text>
+            </YumaPressable>
+          ) : (
+            <View style={{ width: 42 }} />
+          )}
+        </View>
+      </View>
     </View>
   );
 }
@@ -503,21 +604,51 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  heroWrap: {
+  heroBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    overflow: 'hidden',
+  },
+  heroFallbackBg: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroForeground: {
+    justifyContent: 'flex-end',
     paddingBottom: Spacing.lg,
   },
-  topNav: {
+  stickyTopBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    elevation: 20,
+    paddingHorizontal: Spacing.md,
+    paddingBottom: Spacing.sm,
+  },
+  topNavRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.md,
-    paddingBottom: Spacing.sm,
+    gap: Spacing.sm,
+  },
+  stickyTitle: {
+    flex: 1,
+    fontFamily: FontFamily.bold,
+    fontSize: 17,
+    textAlign: 'center',
   },
   navBtn: {
     width: 42,
     height: 42,
     borderRadius: 21,
+    backgroundColor: 'rgba(0,0,0,0.42)',
     borderWidth: 0.5,
+    borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -525,7 +656,9 @@ const styles = StyleSheet.create({
     height: 38,
     paddingHorizontal: Spacing.md,
     borderRadius: Radius.pill,
+    backgroundColor: 'rgba(0,0,0,0.42)',
     borderWidth: 0.5,
+    borderColor: 'rgba(255,255,255,0.16)',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -539,40 +672,39 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     gap: Spacing.sm,
   },
-  avatarWrap: {
-    width: 172,
-    height: 172,
-    borderRadius: 86,
-    borderWidth: 0.5,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.xs,
-  },
-  avatarImg: {
-    width: '100%',
-    height: '100%',
-  },
   title: {
     fontFamily: FontFamily.extrabold,
-    fontSize: 26,
-    lineHeight: 32,
+    fontSize: 32,
+    lineHeight: 38,
+    color: '#FFFFFF',
     textAlign: 'center',
-    letterSpacing: -0.5,
+    letterSpacing: -0.6,
+    textShadowColor: 'rgba(0,0,0,0.45)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 8,
   },
-  meta: {
-    fontFamily: FontFamily.medium,
-    fontSize: 13,
+  metaPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  metaPillText: {
+    fontFamily: FontFamily.semibold,
+    fontSize: 12.5,
+    color: '#FFFFFF',
   },
   actionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm + 2,
-    marginTop: Spacing.sm,
+    gap: Spacing.sm + 4,
+    marginTop: Spacing.xs + 2,
   },
   playBtn: {
     height: 48,
-    paddingHorizontal: Spacing.lg + 4,
+    paddingHorizontal: Spacing.xl + 4,
     borderRadius: Radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
@@ -581,13 +713,15 @@ const styles = StyleSheet.create({
   },
   playBtnText: {
     fontFamily: FontFamily.bold,
-    fontSize: 15,
+    fontSize: 15.5,
   },
   iconActionBtn: {
     width: 48,
     height: 48,
     borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,0.14)',
     borderWidth: 0.5,
+    borderColor: 'rgba(255,255,255,0.18)',
     alignItems: 'center',
     justifyContent: 'center',
   },

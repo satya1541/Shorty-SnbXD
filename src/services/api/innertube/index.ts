@@ -77,7 +77,6 @@ let visitorDataInFlight: Promise<string> | null = null;
 let cachedAnonVisitorData: string | null = null;
 let anonVisitorDataExpiresAt = 0;
 let anonVisitorDataInFlight: Promise<string> | null = null;
-let lastSuccessfulClient: InnerTubeClientKey | null = null;
 let lastAuthCookieSnapshot: string | null = null;
 let activeLocale: InnerTubeLocale = { ...DEFAULT_LOCALE };
 
@@ -89,7 +88,6 @@ const streamMissUntil = new Map<string, number>();
 function syncAuthStateCache(cookie: string | null): void {
   if (cookie !== lastAuthCookieSnapshot) {
     lastAuthCookieSnapshot = cookie;
-    lastSuccessfulClient = null;
     clientCooldownUntil.clear();
     consecutiveLoginRequired.clear();
     streamMissUntil.clear();
@@ -111,7 +109,6 @@ function isClientCoolingDown(key: InnerTubeClientKey): boolean {
 }
 
 function markClientSuccess(key: InnerTubeClientKey): void {
-  lastSuccessfulClient = key;
   clientCooldownUntil.delete(key);
   consecutiveLoginRequired.delete(key);
 }

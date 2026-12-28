@@ -241,6 +241,12 @@ export interface AudioLabApplyResult {
   reason?: string;
 }
 
+export interface AudioPassModeResult extends AudioLabApplyResult {
+  appliedMode: AudioPassMode;
+  exclusiveAvailable?: boolean;
+  sampleRateHz?: number | null;
+}
+
 export interface ConnectedDeviceResult {
   deviceName: string | null;
   supported: boolean;
@@ -413,13 +419,15 @@ export const AudioLabBridge = {
     }
   },
 
-  async setAudioPassMode(mode: AudioPassMode): Promise<AudioLabApplyResult> {
+  async setAudioPassMode(mode: AudioPassMode): Promise<AudioPassModeResult> {
     const native = loadOptionalShortyNative();
     if (!native || typeof native.setAudioPassMode !== 'function') {
       return {
         applied: false,
         supported: false,
         mode: 'preview',
+        appliedMode: 'song_rate',
+        exclusiveAvailable: false,
       };
     }
 
@@ -430,19 +438,46 @@ export const AudioLabBridge = {
           applied: result,
           supported: true,
           mode: 'native',
+          appliedMode: result ? mode : 'song_rate',
         };
       }
+      const isExclusiveRequest = mode !== 'song_rate';
+      const trimmedReason =
+        typeof result.reason === 'string' && result.reason.trim().length > 0
+          ? result.reason.trim()
+          : undefined;
+      // Guard against older native builds returning appliedMode="bit_perfect"
+      // with exclusiveAvailable=false or a rejection reason (e.g. Android < 14).
+      const rejectedByPlatform =
+        isExclusiveRequest &&
+        (result.exclusiveAvailable === false || Boolean(trimmedReason));
+      const applied =
+        result.supported &&
+        result.appliedMode === mode &&
+        !rejectedByPlatform;
+      const effectiveAppliedMode: AudioPassMode = applied
+        ? result.appliedMode
+        : 'song_rate';
       return {
-        applied: result.supported && result.appliedMode === mode,
+        applied,
         supported: result.supported,
         mode: result.supported ? 'native' : 'preview',
-        ...(result.reason ? { reason: result.reason } : {}),
+        appliedMode: effectiveAppliedMode,
+        ...(result.exclusiveAvailable !== undefined
+          ? { exclusiveAvailable: result.exclusiveAvailable }
+          : {}),
+        ...(result.sampleRateHz !== undefined
+          ? { sampleRateHz: result.sampleRateHz }
+          : {}),
+        ...(trimmedReason ? { reason: trimmedReason } : {}),
       };
     } catch (error) {
       return {
         applied: false,
         supported: false,
         mode: 'preview',
+        appliedMode: 'song_rate',
+        exclusiveAvailable: false,
         reason: error instanceof Error ? error.message : 'Failed to set audio pass mode.',
       };
     }

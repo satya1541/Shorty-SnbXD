@@ -59,6 +59,7 @@ import {
   AudioLabBridge,
   getCachedAudioUri,
   getOfflineUri,
+  type AudioPassModeResult,
 } from '@/services/media';
 import {
   JioSaavnQueue,
@@ -82,6 +83,7 @@ import {
 } from '@/services/storage';
 import type {
   AudioLabSettings,
+  AudioPassMode,
   CanvasResult,
   LyricsData,
   MusicSource,
@@ -272,6 +274,8 @@ export interface AudioContextValue {
   removeCustomLyrics: () => Promise<void>;
   updatePlaybackSettings: (patch: Partial<PlaybackSettings>) => Promise<void>;
   updateAudioLab: (patch: Partial<AudioLabSettings>) => Promise<void>;
+  setAudioPassMode: (mode: AudioPassMode) => Promise<AudioPassModeResult>;
+  refreshAudioDeviceName: () => Promise<string | null>;
   openOutputSwitcher: () => Promise<boolean>;
   openTrackActions: (track: Track) => void;
   closeTrackActions: () => void;
@@ -523,18 +527,20 @@ export function AudioProvider({ children }: AudioProviderProps) {
   const isPlayingRef = useRef(false);
   const playbackSettingsRef = useRef<PlaybackSettings>(DEFAULT_PLAYBACK_SETTINGS);
   const audioLabRef = useRef<AudioLabSettings>(DEFAULT_AUDIO_LAB_SETTINGS);
+  const audioPassRequestIdRef = useRef(0);
   const scrobbleConfigRef = useRef<ScrobbleConfig>(DEFAULT_SCROBBLE_CONFIG);
   const appearanceRef = useRef(appearance);
   const palettePrimaryRef = useRef(palette.primary);
   const lastPositionSecRef = useRef(0);
   const lastDurationSecRef = useRef(0);
   const lastStatusEventAtRef = useRef(0);
+  const appStateRef = useRef<string>(AppState.currentState ?? 'active');
 
   // Listening time & scrobble tracking.
   const activePlayTrackRef = useRef<Track | null>(null);
   const accumulatedPlayMsRef = useRef(0);
   const lastTickTimestampRef = useRef<number | null>(null);
-  const playStartedEpochSecRef = useRef<number>(Math.floor(Date.now() / 1000));
+  const playStartedEpochSecRef = useRef<number>(0);
   const scrobbledTrackIdRef = useRef<string | null>(null);
   const nowPlayingSentTrackIdRef = useRef<string | null>(null);
 
@@ -731,7 +737,11 @@ export function AudioProvider({ children }: AudioProviderProps) {
 
     if (accumulatedPlayMsRef.current >= thresholdMs) {
       scrobbledTrackIdRef.current = track.id;
-      void submitScrobble(track, cfg, playStartedEpochSecRef.current).catch(() => {});
+      void submitScrobble(
+        track,
+        cfg,
+        playStartedEpochSecRef.current || Math.floor(Date.now() / 1000)
+      ).catch(() => {});
     }
   }, []);
 
@@ -1701,16 +1711,27 @@ export function AudioProvider({ children }: AudioProviderProps) {
         );
         didFallbackAacForTrackIdRef.current = track.id;
         const retryReqId = ++loadRequestIdRef.current;
+        const fallbackDur =
+          lastDurationSecRef.current > 0 ? lastDurationSecRef.current : track.durationSec ?? 0;
+        const resumeSec =
+          lastPositionSecRef.current > 1 &&
+          (fallbackDur <= 0 || lastPositionSecRef.current < fallbackDur - 2)
+            ? lastPositionSecRef.current
+            : 0;
         isLoadingStreamRef.current = true;
         setIsBuffering(true);
         setIsPlaying(false);
         void resolveStreamForTrack(track, {
           ...buildResolveOptions(),
+          // Explicitly disable FLAC mode so the error fallback actually resolves
+          // JioSaavn/YouTube AAC instead of re-fetching the same broken FLAC URL.
+          flacEnabled: false,
+          preferredQuality: 'very_high',
           bypassCache: true,
           preferAac: true,
           preferJioSaavn: true,
         })
-          .then((fallbackStream) => {
+          .then(async (fallbackStream) => {
             if (
               retryReqId !== loadRequestIdRef.current ||
               currentTrackRef.current?.id !== track.id
@@ -1728,18 +1749,37 @@ export function AudioProvider({ children }: AudioProviderProps) {
               setActiveStreamBitrateKbps(null);
               return;
             }
+            const targetSeekSec =
+              resumeSec > 0 &&
+              fallbackStream.durationSec &&
+              fallbackStream.durationSec > 2
+                ? Math.min(resumeSec, fallbackStream.durationSec - 2)
+                : resumeSec;
             sourceReplacedAtRef.current = Date.now();
             awaitingNewSourceStartRef.current = true;
             hasPlayedCurrentSourceRef.current = false;
-            lastSeekTargetRef.current = { sec: 0, until: Date.now() + 900 };
+            lastSeekTargetRef.current = { sec: targetSeekSec, until: Date.now() + 1200 };
             activePlayer.replace(toAudioSource(fallbackStream, track));
             loadedTrackIdRef.current = track.id;
             safeSetVolume(activePlayer, 1);
             applyRateToPlayer(activePlayer, playbackSettingsRef.current.playbackSpeed);
+            if (fallbackStream.durationSec && fallbackStream.durationSec > 0) {
+              lastDurationSecRef.current = fallbackStream.durationSec;
+              lastLockScreenDurTrackIdRef.current = track.id;
+            }
             setActiveStreamSource(fallbackStream.source);
             setActiveStreamCodec(fallbackStream.codec ?? 'aac');
             setActiveStreamBitrateKbps(fallbackStream.bitrateKbps ?? null);
             syncLockScreen(activePlayer, track);
+            if (targetSeekSec > 0) {
+              await activePlayer.seekTo(targetSeekSec).catch(() => {});
+              if (
+                retryReqId !== loadRequestIdRef.current ||
+                currentTrackRef.current?.id !== track.id
+              ) {
+                return;
+              }
+            }
             isLoadingStreamRef.current = false;
             safePlay(activePlayer);
             setIsPlaying(true);
@@ -1979,7 +2019,12 @@ export function AudioProvider({ children }: AudioProviderProps) {
       if (!mounted) return;
 
       setPlaybackSettingsState(pb);
-      setAudioLabState(lab);
+      const needsPassReapply = lab.audioPassMode !== 'song_rate';
+      const initialLab: AudioLabSettings = needsPassReapply
+        ? { ...lab, audioPassMode: 'song_rate' }
+        : lab;
+      audioLabRef.current = initialLab;
+      setAudioLabState(initialLab);
       scrobbleConfigRef.current = scrobble;
 
       queueManager.setAutoLoadMore(pb.autoLoadMore);
@@ -1990,12 +2035,52 @@ export function AudioProvider({ children }: AudioProviderProps) {
         hideVideo: pb.hideVideo,
       });
 
-      void AudioLabBridge.applySettings(lab).catch(() => {});
+      void AudioLabBridge.applySettings(initialLab).catch(() => {});
       void AudioLabBridge.getConnectedDeviceName()
         .then((res) => {
-          if (mounted && res.deviceName) setDeviceName(res.deviceName);
+          if (mounted && res.supported) setDeviceName(res.deviceName);
         })
         .catch(() => {});
+
+      if (needsPassReapply) {
+        const startupReqId = ++audioPassRequestIdRef.current;
+        void AudioLabBridge.setAudioPassMode(lab.audioPassMode)
+          .then(async (res) => {
+            if (!mounted || startupReqId !== audioPassRequestIdRef.current) return;
+            const genuinelyApplied =
+              res.applied &&
+              res.supported &&
+              res.mode === 'native' &&
+              res.appliedMode === lab.audioPassMode;
+            if (genuinelyApplied) {
+              const confirmed: AudioLabSettings = {
+                ...audioLabRef.current,
+                audioPassMode: res.appliedMode,
+              };
+              audioLabRef.current = confirmed;
+              setAudioLabState(confirmed);
+              await setAudioLabSettings(confirmed).catch(() => {});
+            } else {
+              const reverted: AudioLabSettings = {
+                ...audioLabRef.current,
+                audioPassMode: 'song_rate',
+              };
+              audioLabRef.current = reverted;
+              setAudioLabState(reverted);
+              await setAudioLabSettings(reverted).catch(() => {});
+            }
+          })
+          .catch(async () => {
+            if (!mounted || startupReqId !== audioPassRequestIdRef.current) return;
+            const reverted: AudioLabSettings = {
+              ...audioLabRef.current,
+              audioPassMode: 'song_rate',
+            };
+            audioLabRef.current = reverted;
+            setAudioLabState(reverted);
+            await setAudioLabSettings(reverted).catch(() => {});
+          });
+      }
 
       if (
         scrobble.lastFmEnabled ||
@@ -2028,6 +2113,7 @@ export function AudioProvider({ children }: AudioProviderProps) {
     })();
 
     const appStateSub = AppState.addEventListener('change', (state) => {
+      appStateRef.current = state;
       if (state === 'background' || state === 'inactive') {
         flushPlayEvent();
         void queueManager.saveSnapshot(lastPositionSecRef.current * 1000).catch(() => {});
@@ -2113,11 +2199,15 @@ export function AudioProvider({ children }: AudioProviderProps) {
     }
   }, [appearance.canvasEnabled, loadCanvasInternal]);
 
-  // Fallback polling if native playbackStatusUpdate stalls (>500ms),
+  // Fallback polling if native playbackStatusUpdate stalls (>500ms foreground, >1500ms background),
   // keeping the scrubber & play state synchronized smoothly even on Android ExoPlayer quirks.
+  // In background/screen-off, polls every 1500ms instead of 250ms and skips UI progress fan-out
+  // while keeping EOF recovery active so auto-advance still works reliably.
   useEffect(() => {
     if (!isPlaying && !isBuffering) return;
-    const timer = setInterval(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const runFallbackTick = () => {
       if (isLoadingStreamRef.current) return;
       if (
         !currentTrackRef.current ||
@@ -2125,7 +2215,9 @@ export function AudioProvider({ children }: AudioProviderProps) {
       ) {
         return;
       }
-      if (Date.now() - lastStatusEventAtRef.current < 500) return;
+      const isBackground = appStateRef.current !== 'active';
+      const staleThresholdMs = isBackground ? 1500 : 500;
+      if (Date.now() - lastStatusEventAtRef.current < staleThresholdMs) return;
       const player = getActivePlayer();
       if (!player) return;
       const pos = Number.isFinite(player.currentTime)
@@ -2155,12 +2247,14 @@ export function AudioProvider({ children }: AudioProviderProps) {
         awaitingNewSourceStartRef.current = false;
       }
 
-      progressStore.update({
-        positionSec: effectivePos,
-        durationSec: dur,
-        bufferedSec: player.isLoaded ? Math.min(dur, effectivePos + 10) : 0,
-        progressRatio: dur > 0 ? Math.min(1, Math.max(0, effectivePos / dur)) : 0,
-      });
+      if (!isBackground) {
+        progressStore.update({
+          positionSec: effectivePos,
+          durationSec: dur,
+          bufferedSec: player.isLoaded ? Math.min(dur, effectivePos + 10) : 0,
+          progressRatio: dur > 0 ? Math.min(1, Math.max(0, effectivePos / dur)) : 0,
+        });
+      }
 
       // EOF recovery when native ended/didJustFinish event is missed or delayed on Android.
       const activeId = currentTrackRef.current?.id;
@@ -2177,8 +2271,30 @@ export function AudioProvider({ children }: AudioProviderProps) {
       ) {
         void handleTrackFinishedRef.current();
       }
-    }, 250);
-    return () => clearInterval(timer);
+    };
+
+    const scheduleTimer = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      const intervalMs = appStateRef.current === 'active' ? 250 : 1500;
+      timer = setInterval(runFallbackTick, intervalMs);
+    };
+
+    scheduleTimer();
+    const sub = AppState.addEventListener('change', (state) => {
+      appStateRef.current = state;
+      scheduleTimer();
+    });
+
+    return () => {
+      sub.remove();
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
   }, [getActivePlayer, isBuffering, isPlaying, progressStore]);
 
   // -------------------------------------------------------------------------
@@ -2722,20 +2838,115 @@ export function AudioProvider({ children }: AudioProviderProps) {
     [getActivePlayer, getInactiveSlot, getPlayerBySlot, loadSponsorSegmentsInternal]
   );
 
-  const updateAudioLab = useCallback(async (patch: Partial<AudioLabSettings>) => {
-    const next: AudioLabSettings = {
-      ...audioLabRef.current,
-      ...patch,
-    };
-    audioLabRef.current = next;
-    setAudioLabState(next);
-    await setAudioLabSettings(next).catch(() => {});
-
-    void AudioLabBridge.applySettings(next).catch(() => {});
-    if (patch.audioPassMode !== undefined) {
-      void AudioLabBridge.setAudioPassMode(next.audioPassMode).catch(() => {});
+  const refreshAudioDeviceName = useCallback(async (): Promise<string | null> => {
+    const res = await AudioLabBridge.getConnectedDeviceName().catch(() => null);
+    if (res?.supported) {
+      setDeviceName(res.deviceName);
+      return res.deviceName;
     }
+    return null;
   }, []);
+
+  const applyAudioPassMode = useCallback(
+    async (
+      requested: AudioPassMode,
+      extraPatch?: Partial<AudioLabSettings>
+    ): Promise<AudioPassModeResult> => {
+      const requestId = ++audioPassRequestIdRef.current;
+      const hasExtraPatch = Boolean(extraPatch && Object.keys(extraPatch).length > 0);
+
+      if (hasExtraPatch && extraPatch) {
+        const optimisticBase: AudioLabSettings = {
+          ...audioLabRef.current,
+          ...extraPatch,
+        };
+        audioLabRef.current = optimisticBase;
+        setAudioLabState(optimisticBase);
+      }
+
+      const result = await AudioLabBridge.setAudioPassMode(requested);
+      await refreshAudioDeviceName();
+
+      if (requestId !== audioPassRequestIdRef.current) {
+        return {
+          ...result,
+          applied: false,
+          appliedMode: audioLabRef.current.audioPassMode,
+        };
+      }
+
+      const isExclusiveRequest = requested !== 'song_rate';
+      const genuinelyApplied =
+        result.applied &&
+        result.supported &&
+        result.mode === 'native' &&
+        result.appliedMode === requested;
+      const effectiveMode: AudioPassMode = isExclusiveRequest
+        ? genuinelyApplied
+          ? requested
+          : 'song_rate'
+        : 'song_rate';
+
+      const next: AudioLabSettings = {
+        ...audioLabRef.current,
+        audioPassMode: effectiveMode,
+      };
+      audioLabRef.current = next;
+      setAudioLabState(next);
+      await setAudioLabSettings(next).catch(() => {});
+
+      if (hasExtraPatch) {
+        void AudioLabBridge.applySettings(next).catch(() => {});
+      }
+
+      if (!isExclusiveRequest || genuinelyApplied) {
+        return {
+          ...result,
+          applied: isExclusiveRequest ? true : result.applied,
+          appliedMode: effectiveMode,
+        };
+      }
+
+      const fallbackReason =
+        result.reason ||
+        (!result.supported
+          ? 'Bit-Perfect USB DAC requires an Android 14+ build with a USB DAC.'
+          : 'Could not enable Bit-Perfect USB DAC on this device.');
+
+      return {
+        ...result,
+        applied: false,
+        appliedMode: 'song_rate',
+        reason: fallbackReason,
+      };
+    },
+    [refreshAudioDeviceName]
+  );
+
+  const setAudioPassMode = useCallback(
+    (mode: AudioPassMode) => applyAudioPassMode(mode),
+    [applyAudioPassMode]
+  );
+
+  const updateAudioLab = useCallback(
+    async (patch: Partial<AudioLabSettings>) => {
+      if (patch.audioPassMode !== undefined) {
+        const { audioPassMode: requestedMode, ...restPatch } = patch;
+        await applyAudioPassMode(requestedMode, restPatch);
+        return;
+      }
+      const next: AudioLabSettings = {
+        ...audioLabRef.current,
+        ...patch,
+      };
+      audioLabRef.current = next;
+      setAudioLabState(next);
+      await setAudioLabSettings(next).catch(() => {});
+
+      void AudioLabBridge.applySettings(next).catch(() => {});
+    },
+    [applyAudioPassMode]
+  );
 
   const openOutputSwitcher = useCallback(async (): Promise<boolean> => {
     const result = await AudioLabBridge.openOutputSwitcher().catch(() => ({
@@ -2743,12 +2954,9 @@ export function AudioProvider({ children }: AudioProviderProps) {
       supported: false,
       mode: 'preview' as const,
     }));
-    const device = await AudioLabBridge.getConnectedDeviceName().catch(() => null);
-    if (device?.deviceName) {
-      setDeviceName(device.deviceName);
-    }
+    await refreshAudioDeviceName();
     return result.opened;
-  }, []);
+  }, [refreshAudioDeviceName]);
 
   const openTrackActions = useCallback((track: Track) => {
     setTrackActionTarget(track);
@@ -2809,6 +3017,8 @@ export function AudioProvider({ children }: AudioProviderProps) {
       removeCustomLyrics,
       updatePlaybackSettings,
       updateAudioLab,
+      setAudioPassMode,
+      refreshAudioDeviceName,
       openOutputSwitcher,
       openTrackActions,
       closeTrackActions,
@@ -2863,6 +3073,8 @@ export function AudioProvider({ children }: AudioProviderProps) {
       removeCustomLyrics,
       updatePlaybackSettings,
       updateAudioLab,
+      setAudioPassMode,
+      refreshAudioDeviceName,
       openOutputSwitcher,
       openTrackActions,
       closeTrackActions,

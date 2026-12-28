@@ -4,7 +4,6 @@ import {
   Minus,
   Plus,
   RefreshCw,
-  Share2,
   BookOpen,
   X,
 } from 'lucide-react-native';
@@ -279,45 +278,6 @@ const SweepWord = React.memo(function SweepWord({
         </Animated.View>
       ) : null}
     </Animated.View>
-  );
-});
-
-// ─── Active Line Progress Bar (for line-synced fallback) ───
-
-interface LineProgressBarProps {
-  startMs: number;
-  endMs: number;
-  clockMs: SharedValue<number>;
-  trackColor: string;
-  fillColor: string;
-}
-
-const LineProgressBar = React.memo(function LineProgressBar({
-  startMs,
-  endMs,
-  clockMs,
-  trackColor,
-  fillColor,
-}: LineProgressBarProps) {
-  const durMs = Math.max(400, endMs - startMs);
-  const fillStyle = useAnimatedStyle(() => {
-    const raw = (clockMs.value - startMs) / durMs;
-    const p = raw <= 0 ? 0 : raw >= 1 ? 1 : raw;
-    return {
-      transform: [{ scaleX: p }],
-    };
-  });
-
-  return (
-    <View style={[styles.lineProgressTrack, { backgroundColor: trackColor }]}>
-      <Animated.View
-        style={[
-          styles.lineProgressFill,
-          { backgroundColor: fillColor, transformOrigin: 'left center' },
-          fillStyle,
-        ]}
-      />
-    </View>
   );
 });
 

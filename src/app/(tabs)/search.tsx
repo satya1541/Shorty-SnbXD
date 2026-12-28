@@ -171,7 +171,6 @@ export default function SearchScreen() {
     isPlaying,
     audioLab,
     playTrack,
-    playQueueList,
     openTrackActions,
   } = useAudio();
 

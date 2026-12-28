@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowRight, Music2, Pause, Play } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef } from 'react';
 import {
+  AppState,
   FlatList,
   Platform,
   StyleSheet,
@@ -123,12 +124,20 @@ const HeroParallaxSlide = React.memo(function HeroParallaxSlide({
     };
   });
 
+  const blurStyle = useAnimatedStyle(() => {
+    if (appearance.reduceMotion) return { opacity: 0 };
+    const d = (scrollX.value - index * width) / Math.max(1, width);
+    return {
+      opacity: interpolate(Math.abs(d), [0.02, 0.42], [0, 1], Extrapolation.CLAMP),
+    };
+  });
+
   const textStyle = useAnimatedStyle(() => {
     if (appearance.reduceMotion) return {};
     const d = (scrollX.value - index * width) / Math.max(1, width);
     return {
       transform: [{ translateX: d * width * 0.42 }],
-      opacity: interpolate(Math.abs(d), [0, 0.55], [1, 0], Extrapolation.CLAMP),
+      opacity: interpolate(Math.abs(d), [0, 0.4], [1, 0], Extrapolation.CLAMP),
     };
   });
 
@@ -153,17 +162,32 @@ const HeroParallaxSlide = React.memo(function HeroParallaxSlide({
       accessibilityRole="button"
       accessibilityLabel={item.title}
     >
-      {/* Parallax media layer (HeroPageWipe.kt + heroScrollCoverMotion) */}
+      {/* Parallax media layer (HeroPageWipe.kt + heroScrollCoverMotion + focus-pull blur wipe) */}
       <Animated.View style={[StyleSheet.absoluteFill, mediaStyle]}>
         {item.imageUrl ? (
-          <Image
-            source={{ uri: upscaleThumbnailUrl(item.imageUrl, 1200) ?? item.imageUrl }}
-            recyclingKey={item.id}
-            cachePolicy="memory-disk"
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            transition={260}
-          />
+          <>
+            <Image
+              source={{ uri: upscaleThumbnailUrl(item.imageUrl, 1200) ?? item.imageUrl }}
+              recyclingKey={item.id}
+              cachePolicy="memory-disk"
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              transition={260}
+            />
+            <Animated.View
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, blurStyle]}
+            >
+              <Image
+                source={{ uri: upscaleThumbnailUrl(item.imageUrl, 1200) ?? item.imageUrl }}
+                recyclingKey={`${item.id}_blur`}
+                cachePolicy="memory-disk"
+                blurRadius={Platform.OS === 'ios' ? 26 : 16}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+              />
+            </Animated.View>
+          </>
         ) : (
           <View style={[styles.fallbackBg, { backgroundColor: hexToRgba(accentColor, 0.24) }]}>
             <Music2 size={64} color={hexToRgba(accentColor, 0.55)} />
@@ -313,20 +337,46 @@ export function HeroCarousel({
     [items.length, width]
   );
 
-  // Auto-advance every 5.5s (matching HeroCarouselTokens.HeroAdvanceMillis)
+  // Auto-advance every 5.5s (matching HeroCarouselTokens.HeroAdvanceMillis).
+  // Stopped when app is backgrounded/inactive to avoid idle background JS wakeups.
   useEffect(() => {
     if (!autoAdvance || appearance.reduceMotion || items.length <= 1) return;
-    const timer = setInterval(() => {
-      if (isDraggingRef.current) return;
-      const next = (activeIndexRef.current + 1) % items.length;
-      activeIndexRef.current = next;
-      try {
-        listRef.current?.scrollToIndex({ index: next, animated: true });
-      } catch {
-        // Ignore if FlatList is not measured yet
+
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const stopTimer = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
       }
-    }, HERO_ADVANCE_MS);
-    return () => clearInterval(timer);
+    };
+    const startTimer = () => {
+      stopTimer();
+      if (AppState.currentState !== 'active') return;
+      timer = setInterval(() => {
+        if (AppState.currentState !== 'active' || isDraggingRef.current) return;
+        const next = (activeIndexRef.current + 1) % items.length;
+        activeIndexRef.current = next;
+        try {
+          listRef.current?.scrollToIndex({ index: next, animated: true });
+        } catch {
+          // Ignore if FlatList is not measured yet
+        }
+      }, HERO_ADVANCE_MS);
+    };
+
+    startTimer();
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        startTimer();
+      } else {
+        stopTimer();
+      }
+    });
+
+    return () => {
+      stopTimer();
+      appStateSub.remove();
+    };
   }, [appearance.reduceMotion, autoAdvance, items.length]);
 
   const keyExtractor = useCallback((item: HeroCarouselItem) => item.id, []);

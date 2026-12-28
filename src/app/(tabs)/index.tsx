@@ -996,7 +996,6 @@ export default function HomeScreen() {
   const hasEdgeHero = !isFilterActive && heroSource.length > 0;
   const heroItems = useMemo(() => heroSource.map((e) => e.hero), [heroSource]);
   const topBarTextColor = hasEdgeHero ? '#FFFFFF' : palette.onSurface;
-  const topBarSubColor = hasEdgeHero ? 'rgba(255,255,255,0.82)' : palette.onSurfaceVariant;
   const topBarIconBg = hasEdgeHero ? 'rgba(0,0,0,0.34)' : palette.glassBackground;
   const topBarIconBorder = hasEdgeHero ? 'rgba(255,255,255,0.22)' : palette.glassBorder;
 

@@ -20,7 +20,6 @@ import {
   serializeArtists,
   type AlbumRow,
   type ArtistRow,
-  type EventRow,
   type LyricsRow,
   type PlaylistRow,
   type SearchHistoryRow,
@@ -1445,5 +1444,3 @@ export const songDao = {
   getHistory,
   getRecapStats,
 };
-
-export type { EventRow, SearchHistoryRow, TrackAnalysis };

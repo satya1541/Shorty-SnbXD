@@ -65,6 +65,7 @@ export {
   type NativeAudioLabDspConfig,
   type AudioLabBridgeStatus,
   type AudioLabApplyResult,
+  type AudioPassModeResult,
   type ConnectedDeviceResult,
   type OutputSwitcherResult,
   type ImportedEqPreset,

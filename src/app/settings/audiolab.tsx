@@ -8,7 +8,7 @@ import {
   Trash2,
   Usb,
 } from 'lucide-react-native';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -43,22 +43,41 @@ const AUDIO_PASS_OPTIONS: {
   {
     mode: 'song_rate',
     title: 'Song Rate',
-    description: 'Matches track sample rate automatically (default raw output)',
+    description: 'Default clean Android output with zero DSP (no USB override)',
   },
   {
     mode: 'bit_perfect',
     title: 'Bit-Perfect USB DAC',
-    description: 'Requests direct bit-perfect mixer on Android 14+ USB DACs',
+    description: 'Android 14+ USB DAC only — bypasses OS mixer when supported',
   },
 ];
 
 export default function AudioLabSettingsScreen() {
   const { palette, appearance, haptics } = useTheme();
-  const { audioLab, updateAudioLab, openOutputSwitcher, deviceName } = useAudio();
+  const {
+    audioLab,
+    updateAudioLab,
+    setAudioPassMode,
+    refreshAudioDeviceName,
+    openOutputSwitcher,
+    deviceName,
+  } = useAudio();
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [verifyModalVisible, setVerifyModalVisible] = useState(false);
   const [monoStatus, setMonoStatus] = useState(() => getMonochromeSessionStatus());
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const passModeTapRef = useRef(0);
+
+  useEffect(() => {
+    void refreshAudioDeviceName();
+  }, [refreshAudioDeviceName]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     void hydrateMonochromeSession().then(() => setMonoStatus(getMonochromeSessionStatus()));
@@ -69,11 +88,33 @@ export default function AudioLabSettingsScreen() {
   }, []);
 
   const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToastMsg(msg);
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
       setToastMsg((prev) => (prev === msg ? null : prev));
-    }, 2600);
+      toastTimerRef.current = null;
+    }, 3200);
   }, []);
+
+  const handleSelectPassMode = useCallback(
+    async (mode: AudioPassMode) => {
+      haptics.selection();
+      const tapId = ++passModeTapRef.current;
+      const result = await setAudioPassMode(mode);
+      if (tapId !== passModeTapRef.current) return;
+      if (mode === 'song_rate') {
+        showToast('Song Rate active — clean default output');
+      } else if (result.applied && result.appliedMode === mode) {
+        showToast('Bit-Perfect USB DAC active');
+      } else {
+        showToast(
+          result.reason ??
+            'Bit-Perfect USB DAC requires an Android 14+ build with a USB DAC.'
+        );
+      }
+    },
+    [haptics, setAudioPassMode, showToast]
+  );
 
   const handleClearMonochromeSession = useCallback(async () => {
     haptics.light();
@@ -205,7 +246,7 @@ export default function AudioLabSettingsScreen() {
           <View style={styles.section}>
             <SectionHeader
               title="Output Routing"
-              subtitle="Clean direct path with no compression"
+              subtitle="Zero DSP · USB DAC bypass on Android 14+"
             />
             <YumaSegmentGroup>
               {AUDIO_PASS_OPTIONS.map((opt) => (
@@ -223,8 +264,7 @@ export default function AudioLabSettingsScreen() {
                     )
                   }
                   onPress={() => {
-                    haptics.selection();
-                    void updateAudioLab({ audioPassMode: opt.mode });
+                    void handleSelectPassMode(opt.mode);
                   }}
                 />
               ))}

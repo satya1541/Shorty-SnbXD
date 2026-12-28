@@ -1,3 +1,5 @@
+// Keep side-effect import first per react-native-gesture-handler setup docs.
+// eslint-disable-next-line import/no-duplicates
 import 'react-native-gesture-handler';
 
 import { useFonts } from 'expo-font';
@@ -7,6 +9,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
+// eslint-disable-next-line import/no-duplicates
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 

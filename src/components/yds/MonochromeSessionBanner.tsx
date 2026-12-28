@@ -58,22 +58,38 @@ export function MonochromeSessionBanner() {
     });
 
     const unsub = subscribeMonochromeSession(syncStatus);
+    let interval: ReturnType<typeof setInterval> | null = null;
+    const stopInterval = () => {
+      if (interval) {
+        clearInterval(interval);
+        interval = null;
+      }
+    };
+    const startInterval = () => {
+      stopInterval();
+      if (AppState.currentState !== 'active') return;
+      interval = setInterval(() => {
+        if (AppState.currentState === 'active') {
+          syncStatus();
+        }
+      }, CHECK_INTERVAL_MS);
+    };
+
+    startInterval();
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         syncStatus();
+        startInterval();
+      } else {
+        stopInterval();
       }
     });
-    const interval = setInterval(() => {
-      if (AppState.currentState === 'active') {
-        syncStatus();
-      }
-    }, CHECK_INTERVAL_MS);
 
     return () => {
       mounted = false;
       unsub();
       appStateSub.remove();
-      clearInterval(interval);
+      stopInterval();
     };
   }, [syncStatus]);
 

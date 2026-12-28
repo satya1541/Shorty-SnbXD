@@ -12,7 +12,7 @@ import {
   UserCheck,
   UserRound,
 } from 'lucide-react-native';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Platform,
   ScrollView,
@@ -57,6 +57,8 @@ function loadWebViewComponent(): WebViewComponentType | null {
     return null;
   }
 }
+
+const WebViewComp = loadWebViewComponent();
 
 const STOP_EXTRACTION_JS = `
 (function() {
@@ -308,53 +310,6 @@ interface CapturedFlags {
   poToken: boolean;
 }
 
-function CaptureStatusChip({
-  label,
-  captured,
-}: {
-  label: string;
-  captured: boolean;
-}) {
-  const { palette } = useTheme();
-  const activeColor = '#4ADE80';
-
-  return (
-    <View
-      style={[
-        styles.statusChip,
-        {
-          backgroundColor: captured
-            ? hexToRgba(activeColor, 0.14)
-            : hexToRgba(palette.surfaceContainerHighest, 0.55),
-          borderColor: captured
-            ? hexToRgba(activeColor, 0.4)
-            : hexToRgba(palette.outlineVariant, 0.55),
-        },
-      ]}
-    >
-      <View
-        style={[
-          styles.statusDot,
-          {
-            backgroundColor: captured
-              ? activeColor
-              : hexToRgba(palette.onSurfaceVariant, 0.45),
-          },
-        ]}
-      />
-      <Text
-        numberOfLines={1}
-        style={[
-          styles.statusChipText,
-          { color: captured ? palette.onSurface : palette.onSurfaceVariant },
-        ]}
-      >
-        {label}
-      </Text>
-    </View>
-  );
-}
-
 export default function LoginScreen() {
   const { palette, appearance, haptics } = useTheme();
   const {
@@ -369,7 +324,6 @@ export default function LoginScreen() {
     continueAsGuest,
   } = useAuth();
 
-  const WebViewComp = useMemo(() => loadWebViewComponent(), []);
   const webViewRef = useRef<InstanceType<WebViewComponentType> | null>(null);
 
   const cookieMapRef = useRef<Map<string, string>>(new Map());

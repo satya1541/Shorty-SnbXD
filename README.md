@@ -20,7 +20,7 @@
   </p>
 
   <div>
-    <img src="https://img.shields.io/badge/Version-v0.1.5.19_(Build_6)-871cfb?style=for-the-badge&labelColor=111114" alt="Version v0.1.5.19" />
+    <img src="https://img.shields.io/badge/Version-v0.1.5.25_(Build_6)-871cfb?style=for-the-badge&labelColor=111114" alt="Version v0.1.5.25" />
     <img src="https://img.shields.io/badge/Expo-SDK_58-491dfa?style=for-the-badge&logo=expo&logoColor=white&labelColor=111114" alt="Expo SDK 58" />
     <img src="https://img.shields.io/badge/Platform-Android_12%2B_(arm64--v8a)-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=111114" alt="Android 12+" />
     <img src="https://img.shields.io/badge/Audio-FLAC_%7C_AAC_320k_%7C_MP3_%7C_Opus-c614fa?style=for-the-badge&labelColor=111114" alt="Audio Quality" />
@@ -133,7 +133,29 @@ No subscriptions. No ads. No forced login. Your YouTube Music session stays stri
 
 ## 📋 Release Notes
 
-### `v0.1.5.19` *(Latest OTA — `preview`, Android)*
+### `v0.1.5.25` *(Latest OTA — `preview`, Android)*
+- **Lint & runtime safety cleanup:** fixed `react-hooks/static-components` in `login.tsx` (hoisted WebView loader to module scope), `react-hooks/purity` in `AudioContext.tsx`, duplicate type re-exports in `db/dao.ts`, `import/first` reordering in `UnifiedPlayerSheet.tsx`, `import/no-duplicates` in `_layout.tsx`, and removed 22 unused variables/imports (`npx expo lint` `220 → 171` total issues, `tsc --noEmit` exits `0`).
+
+### `v0.1.5.24`
+- Softened **player backdrop blur** (`blurRadius` `18 → 7` player / `14 → 11` lyrics on Android; `34 → 16` / `26 → 24` on iOS) and lightened the non-canvas scrim so album artwork stays recognizable behind the player.
+
+### `v0.1.5.23`
+- **Background battery & timer optimization:** paused `HeroCarousel` auto-advance and `MonochromeSessionBanner` polling when the app leaves `'active'`, and throttled the `AudioContext` fallback tick from `250ms` → `1500ms` in background (skipping UI `progressStore` fan-out while keeping EOF auto-advance, lock-screen controls, notifications, and thumbnails active).
+- **Removed splash screen video** (`assets/videos/splash.mp4`) and restored the lightweight static-icon `ConstellationSplash` over `#361047`.
+
+### `v0.1.5.22`
+- Added **focus-pull blur cross-fade** on `HeroCarousel` (`scrollX`-driven GPU opacity transition).
+- Tuned `AmbientBackdrop` blur source (`240px → 600px`) and added a stronger lower fade over Canvas videos while keeping Canvas hidden behind Lyrics.
+
+### `v0.1.5.21`
+- Fixed **ExoPlayer AAC error fallback** in `AudioContext.tsx` (falls back with `flacEnabled: false, preferredQuality: 'very_high'` and preserves clamped resume position).
+- Fixed **Hero radio queue bug** in `queueManager.ts` so the playing `preload` track stays at index `0` when Watch Next omits or re-IDs it.
+- Upgraded **Artist Hero** (`artist/[id].tsx`) to full-bleed portrait with pre-blurred GPU scroll cross-fade, overscroll stretch, and sticky top bar.
+
+### `v0.1.5.20`
+- Improved **Output Routing & USB DAC** honesty (`audioLab.ts`, `AudioContext.tsx`, `settings/audiolab.tsx`): accurate Android `< 14` capability handling, startup `bit_perfect` re-apply race fix, and clear status toasts/descriptions.
+
+### `v0.1.5.19`
 - Added **animated GIF/WebP support** for Google / YouTube Music account profile photos (`accountPhoto`) by preserving animation (`preserveAnimation` skips `-rj` only on account DPs; album art stays crisp static JPEGs).
 - Added a one-time `-rj` strip on hydrate in `AuthContext` so already-logged-in accounts animate automatically without logging out.
 
@@ -212,7 +234,7 @@ No subscriptions. No ads. No forced login. Your YouTube Music session stays stri
 | Field | Value |
 | --- | --- |
 | **Package ID** | `com.shorty.player` |
-| **Version** | `0.1.5.19` (Base APK `0.1.5`, `versionCode: 6`) |
+| **Version** | `0.1.5.25` (Base APK `0.1.5`, `versionCode: 6`) |
 | **ABI** | `arm64-v8a` |
 | **EAS Project** | `devops69/shorty` (`1c1a8d91-6c49-426f-bd6b-192784bb748d`) |
 | **OTA Channel** | `preview` (`runtimeVersion: 0.1.5`) |

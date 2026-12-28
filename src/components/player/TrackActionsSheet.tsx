@@ -74,7 +74,6 @@ export function TrackActionsSheet() {
     addToQueue,
     startRadio,
     toggleLikeCurrent,
-    toggleDislikeCurrent,
     activeStreamSource,
     activeStreamCodec,
     playbackSettings,
@@ -95,7 +94,6 @@ export function TrackActionsSheet() {
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const [likedState, setLikedState] = useState(false);
-  const [dislikedState, setDislikedState] = useState(false);
 
   const translateY = useSharedValue(600);
   const scrimOpacity = useSharedValue(0);
@@ -111,7 +109,6 @@ export function TrackActionsSheet() {
       setDownloadDone(false);
       setDownloadError(null);
       setLikedState(Boolean(trackActionTarget.liked));
-      setDislikedState(Boolean(trackActionTarget.disliked));
       if (appearance.reduceMotion) {
         translateY.value = 0;
         scrimOpacity.value = 1;
@@ -189,42 +186,16 @@ export function TrackActionsSheet() {
     haptics.confirm();
     if (currentTrack?.id === mountedTrack.id) {
       toggleLikeCurrent();
-      setLikedState((prev) => {
-        const next = !prev;
-        if (next) setDislikedState(false);
-        return next;
-      });
+      setLikedState((prev) => !prev);
     } else {
       try {
         const nextLiked = await songDao.toggleLike(mountedTrack);
         setLikedState(nextLiked);
-        if (nextLiked) setDislikedState(false);
       } catch {
         // Non-fatal
       }
     }
   }, [currentTrack?.id, haptics, mountedTrack, toggleLikeCurrent]);
-
-  const handleToggleDislike = useCallback(async () => {
-    if (!mountedTrack) return;
-    haptics.light();
-    if (currentTrack?.id === mountedTrack.id) {
-      toggleDislikeCurrent();
-      setDislikedState((prev) => {
-        const next = !prev;
-        if (next) setLikedState(false);
-        return next;
-      });
-    } else {
-      try {
-        const nextDisliked = await songDao.toggleDislike(mountedTrack);
-        setDislikedState(nextDisliked);
-        if (nextDisliked) setLikedState(false);
-      } catch {
-        // Non-fatal
-      }
-    }
-  }, [currentTrack?.id, haptics, mountedTrack, toggleDislikeCurrent]);
 
   const openPlaylistPicker = useCallback(async () => {
     haptics.click();
@@ -342,22 +313,6 @@ export function TrackActionsSheet() {
       },
     });
   }, [closeTrackActions, mountedTrack]);
-
-  const handleBlockArtist = useCallback(async () => {
-    if (!mountedTrack) return;
-    haptics.reject();
-    const artist = mountedTrack.artists?.[0] ?? {
-      id: `name:${mountedTrack.artist.toLowerCase()}`,
-      name: mountedTrack.artist,
-      source: mountedTrack.source,
-    };
-    try {
-      await songDao.blockArtist(artist);
-    } catch {
-      // Non-fatal
-    }
-    closeTrackActions();
-  }, [closeTrackActions, haptics, mountedTrack]);
 
   const handleShare = useCallback(async () => {
     if (!mountedTrack) return;

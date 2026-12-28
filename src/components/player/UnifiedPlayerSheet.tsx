@@ -47,15 +47,9 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 
-interface SimpleViewToken {
-  item: unknown;
-  index?: number | null;
-  isViewable: boolean;
-}
 import {
   GestureDetector,
   useExclusiveGestures,
-  usePanGesture,
   useTapGesture,
 } from 'react-native-gesture-handler';
 import Animated, {
@@ -74,14 +68,13 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Path } from 'react-native-svg';
+import Svg, { Circle } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import {
   LikeBurstOverlay,
   useBackdropRecession,
   useLikeBurst,
-  YumaElasticSlider,
   YumaPressable,
   YumaArcLoader,
   YumaRollingText,
@@ -100,8 +93,14 @@ import {
 } from './ArtistPickerSheet';
 import { LyricStoryCardModal } from './LyricStoryCardModal';
 import { PlayerQueueSheet } from './PlayerQueueSheet';
-import { clampNumber, formatTime, getQualityBadge, getSponsorCategoryLabel } from './utils';
+import { clampNumber, formatTime, getSponsorCategoryLabel } from './utils';
 import { YumaKaraokeView } from './YumaKaraokeView';
+
+interface SimpleViewToken {
+  item: unknown;
+  index?: number | null;
+  isViewable: boolean;
+}
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -166,8 +165,12 @@ const AmbientBackdrop = React.memo(function AmbientBackdrop({
   isExpanded?: boolean;
 }) {
   const { palette, appearance } = useTheme();
-  // Heavily blurred backdrop looks identical at 240px while using ~6x less GPU RAM/decode time.
-  const blurArt = artworkUrl ? upscaleThumbnailUrl(artworkUrl, 240) ?? artworkUrl : null;
+  // Softly blurred 600px cover keeps the album artwork recognizable behind the player
+  // while staying cheap in GPU RAM with zero live blur-radius animation.
+  const blurArt = artworkUrl ? upscaleThumbnailUrl(artworkUrl, 600) ?? artworkUrl : null;
+  const showCanvas = Boolean(
+    canvasUrl && appearance.canvasEnabled && Platform.OS !== 'web' && !isLyricsOpen
+  );
 
   return (
     <View
@@ -191,22 +194,41 @@ const AmbientBackdrop = React.memo(function AmbientBackdrop({
           cachePolicy="memory-disk"
           style={StyleSheet.absoluteFill}
           contentFit="cover"
-          blurRadius={Platform.OS === 'android' ? (isLyricsOpen ? 46 : 34) : isLyricsOpen ? 72 : 54}
+          blurRadius={
+            Platform.OS === 'android'
+              ? isLyricsOpen
+                ? 11
+                : 7
+              : isLyricsOpen
+                ? 24
+                : 16
+          }
           transition={0}
         />
       ) : null}
 
-      {canvasUrl && appearance.canvasEnabled && Platform.OS !== 'web' && !isLyricsOpen ? (
-        <CanvasVideoLayer url={canvasUrl} dimOpacity={palette.isDark ? 0.5 : 0.32} />
+      {showCanvas && canvasUrl ? (
+        <CanvasVideoLayer url={canvasUrl} dimOpacity={palette.isDark ? 0.36 : 0.24} />
       ) : null}
 
+      {/* Balanced scrim: recognizable blurred art behind Player, slightly softer/deeper
+          fade for Lyrics & Canvas so text and transport controls stay crisp and legible. */}
       <LinearGradient
-        colors={[
-          hexToRgba('#0A0A0C', isLyricsOpen ? 0.62 : 0.42),
-          hexToRgba('#0A0A0C', isLyricsOpen ? 0.58 : 0.32),
-          hexToRgba('#08080A', isLyricsOpen ? 0.84 : 0.78),
-        ]}
-        locations={[0, 0.48, 1]}
+        colors={
+          showCanvas
+            ? [
+                hexToRgba('#08080A', 0.32),
+                hexToRgba('#08080A', 0.18),
+                hexToRgba('#08080A', 0.58),
+                hexToRgba('#08080A', 0.86),
+              ]
+            : [
+                hexToRgba('#0A0A0C', isLyricsOpen ? 0.34 : 0.22),
+                hexToRgba('#0A0A0C', isLyricsOpen ? 0.28 : 0.16),
+                hexToRgba('#08080A', isLyricsOpen ? 0.56 : 0.56),
+              ]
+        }
+        locations={showCanvas ? [0, 0.42, 0.68, 1] : [0, 0.5, 1]}
         style={StyleSheet.absoluteFill}
       />
     </View>
@@ -320,23 +342,6 @@ function MiniProgressPlayButton({
       </View>
     </YumaPressable>
   );
-}
-
-// ---------------------------------------------------------------------------
-// Isolated Scrubber Section (elastic + stardust / squiggly / hairline)
-// ---------------------------------------------------------------------------
-
-function buildSquigglyPath(width: number, yCenter: number, phase: number): string {
-  if (width <= 2) return '';
-  const step = 4;
-  const amp = 4.2;
-  const freq = 0.22;
-  const pts: string[] = [];
-  for (let x = 0; x <= width; x += step) {
-    const y = yCenter + Math.sin(x * freq + phase) * amp;
-    pts.push(x === 0 ? `M ${x} ${y.toFixed(1)}` : `L ${x} ${y.toFixed(1)}`);
-  }
-  return pts.join(' ');
 }
 
 // ---------------------------------------------------------------------------
@@ -1324,10 +1329,8 @@ export function UnifiedPlayerSheet() {
     activeStreamSource,
     activeStreamCodec,
     activeStreamBitrateKbps,
-    deviceName,
     playQueueList,
     clearQueue,
-    startRadio,
     togglePlayPause,
     skipNext,
     skipPrevious,
@@ -1625,11 +1628,6 @@ export function UnifiedPlayerSheet() {
     skipNext();
   }, [haptics, skipNext]);
 
-  const handleMiniSwipePrev = useCallback(() => {
-    haptics.segmentTick();
-    skipPrevious();
-  }, [haptics, skipPrevious]);
-
   const handleLikeWithBurst = useCallback(() => {
     if (!currentTrack?.liked) {
       likeBurst.trigger();
@@ -1651,18 +1649,6 @@ export function UnifiedPlayerSheet() {
       likeBurst.trigger();
     }
   }, [currentTrack?.liked, likeBurst, toggleLikeCurrent]);
-
-  const handleOpenAudioLab = useCallback(() => {
-    haptics.click();
-    collapsePlayer();
-    router.push('/settings/audiolab');
-  }, [collapsePlayer, haptics]);
-
-  const handleStartRadio = useCallback(() => {
-    if (!currentTrack) return;
-    haptics.confirm();
-    startRadio(currentTrack);
-  }, [currentTrack, haptics, startRadio]);
 
   const handleCarouselScrollBeginDrag = useCallback(() => {
     if (carouselDragResetTimerRef.current) {
@@ -2354,7 +2340,6 @@ export function UnifiedPlayerSheet() {
 
   const miniBottom = miniBottomPx;
   const isBusy = isBuffering || isLoadingStream;
-  const badge = getQualityBadge(activeStreamSource, currentTrack, activeStreamCodec);
   const useStaticBlur = appearance.showBlurChrome && Platform.OS === 'ios';
   const canvasUrl =
     currentCanvas?.isVideo && appearance.canvasEnabled ? currentCanvas.url : null;

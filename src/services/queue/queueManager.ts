@@ -297,11 +297,14 @@ export class QueueManager {
           this.items = [...before, currentItem, ...after];
           this.currentIndex = before.length;
         } else {
-          this.items = filtered.items;
-          this.currentIndex = Math.max(
-            0,
-            Math.min(filtered.mediaItemIndex, filtered.items.length - 1)
-          );
+          // Keep the currently playing preload track at index 0 even when radio omits
+          // or re-IDs the seed track, so UI metadata never diverges from playing audio.
+          const currentItem = this.items[this.currentIndex] ?? preload;
+          this.items = [
+            currentItem,
+            ...filtered.items.filter((item) => item.id !== currentItem.id),
+          ];
+          this.currentIndex = 0;
         }
       } else {
         this.items = filtered.items;

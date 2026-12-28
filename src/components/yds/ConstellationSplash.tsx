@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated, {
   Easing,
@@ -31,7 +31,8 @@ export function ConstellationSplash({
   onFinish,
 }: ConstellationSplashProps) {
   const { appearance } = useTheme();
-  const [mounted, setMounted] = useState(visible);
+  const shouldShow =
+    visible && appearance.splashAnimationEnabled && !appearance.reduceMotion;
 
   const logoScale = useSharedValue(0.92);
   const logoOpacity = useSharedValue(1);
@@ -39,40 +40,37 @@ export function ConstellationSplash({
 
   useEffect(() => {
     if (!visible) return;
-    if (!appearance.splashAnimationEnabled || appearance.reduceMotion) {
-      setMounted(false);
+    if (!shouldShow) {
       onFinish();
       return;
     }
 
-    setMounted(true);
-    logoScale.value = 0.92;
-    logoOpacity.value = 1;
-    overlayOpacity.value = 1;
+    logoScale.set(0.92);
+    logoOpacity.set(1);
+    overlayOpacity.set(1);
 
-    logoScale.value = withSequence(
-      withTiming(1.04, { duration: 420, easing: Easing.out(Easing.cubic) }),
-      withTiming(1, { duration: 240, easing: Easing.out(Easing.quad) })
+    logoScale.set(
+      withSequence(
+        withTiming(1.04, { duration: 420, easing: Easing.out(Easing.cubic) }),
+        withTiming(1, { duration: 240, easing: Easing.out(Easing.quad) })
+      )
     );
 
-    overlayOpacity.value = withDelay(
-      760,
-      withTiming(0, { duration: 300, easing: Easing.in(Easing.cubic) }, (finished) => {
-        if (finished) {
-          scheduleOnRN(setMounted, false);
-          scheduleOnRN(onFinish);
-        }
-      })
+    overlayOpacity.set(
+      withDelay(
+        760,
+        withTiming(
+          0,
+          { duration: 300, easing: Easing.in(Easing.cubic) },
+          (finished) => {
+            if (finished) {
+              scheduleOnRN(onFinish);
+            }
+          }
+        )
+      )
     );
-  }, [
-    appearance.reduceMotion,
-    appearance.splashAnimationEnabled,
-    logoOpacity,
-    logoScale,
-    onFinish,
-    overlayOpacity,
-    visible,
-  ]);
+  }, [logoOpacity, logoScale, onFinish, overlayOpacity, shouldShow, visible]);
 
   const containerStyle = useAnimatedStyle(() => ({
     opacity: overlayOpacity.value,
@@ -83,7 +81,7 @@ export function ConstellationSplash({
     transform: [{ scale: logoScale.value }],
   }));
 
-  if (!mounted) return null;
+  if (!shouldShow) return null;
 
   return (
     <Animated.View
