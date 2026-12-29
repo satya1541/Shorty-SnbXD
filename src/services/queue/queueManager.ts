@@ -40,6 +40,21 @@ const MAX_EMPTY_SHUFFLE_EXPANSION_BATCHES = 3;
 const NEAR_END_PAGINATION_THRESHOLD = 5;
 const AUTOMIX_PREFETCH_THRESHOLD = 3;
 
+type QueueSnapshotWithOrder = QueueSnapshot & { playOrder?: number[] };
+
+function isValidPlayOrderPermutation(order: unknown, length: number): order is number[] {
+  if (!Array.isArray(order) || order.length !== length) return false;
+  const seen = new Set<number>();
+  for (const idx of order) {
+    if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 0 || idx >= length) {
+      return false;
+    }
+    if (seen.has(idx)) return false;
+    seen.add(idx);
+  }
+  return seen.size === length;
+}
+
 export interface QueueManagerOptions {
   apiDeps?: QueueApiDeps;
   filterPolicy?: QueueFilterPolicy;
@@ -376,7 +391,17 @@ export class QueueManager {
         this.shuffle &&
         queue.hasNextPage()
       ) {
-        const rawBatch = await queue.nextPage();
+        let rawBatch: Track[];
+        try {
+          rawBatch = await queue.nextPage();
+        } catch (error) {
+          logPlaybackDebug(
+            'ERROR',
+            'Shuffle expansion nextPage failed',
+            error instanceof Error ? error.message : String(error)
+          );
+          return;
+        }
         if (expectedGeneration !== this.playGeneration || this.currentQueue !== queue) {
           return;
         }
@@ -820,7 +845,17 @@ export class QueueManager {
 
     const task = (async () => {
       try {
-        const rawBatch = await queue.nextPage();
+        let rawBatch: Track[];
+        try {
+          rawBatch = await queue.nextPage();
+        } catch (error) {
+          logPlaybackDebug(
+            'ERROR',
+            'Queue pagination nextPage failed',
+            error instanceof Error ? error.message : String(error)
+          );
+          return;
+        }
         if (generation !== this.playGeneration || this.currentQueue !== queue) return;
         const batch = this.deduplicateAndFilter(rawBatch);
         if (batch.length === 0) return;
@@ -1058,7 +1093,7 @@ export class QueueManager {
       await clearQueueSnapshot();
       return;
     }
-    const snapshot: QueueSnapshot = {
+    const snapshot: QueueSnapshotWithOrder = {
       items: this.items.slice(),
       currentIndex: this.currentIndex,
       positionMs: this.positionMs,
@@ -1067,12 +1102,15 @@ export class QueueManager {
       repeatMode: this.repeatMode,
       autoAddedIds: Array.from(this.autoAddedIds),
       updatedAt: Date.now(),
+      ...(isValidPlayOrderPermutation(this.playOrder, this.items.length)
+        ? { playOrder: this.playOrder.slice() }
+        : {}),
     };
     await setQueueSnapshot(snapshot);
   }
 
   async restoreSnapshot(): Promise<boolean> {
-    const snapshot = await getQueueSnapshot();
+    const snapshot = (await getQueueSnapshot()) as QueueSnapshotWithOrder | null;
     if (!snapshot || snapshot.items.length === 0) return false;
 
     this.playGeneration += 1;
@@ -1092,9 +1130,11 @@ export class QueueManager {
       startIndex: this.currentIndex,
       positionMs: this.positionMs,
     });
-    this.playOrder = this.shuffle
-      ? applyCurrentFirstShuffleOrder(this.items.length, this.currentIndex)
-      : buildSequentialOrder(this.items.length);
+    this.playOrder = isValidPlayOrderPermutation(snapshot.playOrder, this.items.length)
+      ? snapshot.playOrder.slice()
+      : this.shuffle
+        ? applyCurrentFirstShuffleOrder(this.items.length, this.currentIndex)
+        : buildSequentialOrder(this.items.length);
 
     this.emit();
     return true;

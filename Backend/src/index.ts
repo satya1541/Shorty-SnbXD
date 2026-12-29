@@ -37,7 +37,7 @@ const uploadUrlSchema = z.object({
   version: z.string().trim().regex(VERSION_RE, 'Invalid version (e.g. 0.1.6 or 0.1.6.1)'),
   channel: z.enum(['stable', 'preview']).default('stable'),
   fileName: z.string().trim().max(120).optional(),
-  sizeBytes: z.number().int().min(1).max(300 * 1024 * 1024).optional(),
+  sizeBytes: z.number().int().min(1).max(300 * 1024 * 1024),
 });
 
 const publishReleaseSchema = z.object({
@@ -82,10 +82,13 @@ function makeEtag(body: string): string {
   return `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`;
 }
 
-function parseChannel(raw: string | undefined): ReleaseChannel | undefined {
-  if (!raw) return undefined;
+function parseChannel(
+  raw: string | undefined
+): { ok: true; channel: ReleaseChannel | undefined } | { ok: false } {
+  if (raw === undefined) return { ok: true, channel: undefined };
   const parsed = channelQuerySchema.safeParse(raw.trim().toLowerCase());
-  return parsed.success ? parsed.data : undefined;
+  if (!parsed.success || !parsed.data) return { ok: false };
+  return { ok: true, channel: parsed.data };
 }
 
 const app = new Hono();
@@ -136,8 +139,11 @@ app.get(
   '/v1/releases/latest',
   rateLimit({ namespace: 'releases_latest', windowMs: 60_000, max: 120 }),
   async (c) => {
-    const channel = parseChannel(c.req.query('channel'));
-    const latest = await getLatestRelease(channel);
+    const parsedChannel = parseChannel(c.req.query('channel'));
+    if (!parsedChannel.ok) {
+      return c.json({ error: 'Invalid channel (expected "stable" or "preview")' }, 400);
+    }
+    const latest = await getLatestRelease(parsedChannel.channel);
     if (!latest) {
       return c.json({ error: 'No releases published yet' }, 404);
     }
@@ -161,8 +167,11 @@ app.get(
     if (!isS3Configured()) {
       return c.json({ error: 'S3 storage is not configured' }, 503);
     }
-    const channel = parseChannel(c.req.query('channel'));
-    const latest = await getLatestRelease(channel);
+    const parsedChannel = parseChannel(c.req.query('channel'));
+    if (!parsedChannel.ok) {
+      return c.json({ error: 'Invalid channel (expected "stable" or "preview")' }, 400);
+    }
+    const latest = await getLatestRelease(parsedChannel.channel);
     if (!latest) {
       return c.json({ error: 'No releases published yet' }, 404);
     }
@@ -186,8 +195,11 @@ app.get(
     if (!VERSION_RE.test(version)) {
       return c.json({ error: 'Invalid version' }, 400);
     }
-    const channel = parseChannel(c.req.query('channel'));
-    const release = await getReleaseByVersion(version, channel);
+    const parsedChannel = parseChannel(c.req.query('channel'));
+    if (!parsedChannel.ok) {
+      return c.json({ error: 'Invalid channel (expected "stable" or "preview")' }, 400);
+    }
+    const release = await getReleaseByVersion(version, parsedChannel.channel);
     if (!release) {
       return c.json({ error: 'Release not found' }, 404);
     }
@@ -204,9 +216,12 @@ app.get(
   '/v1/releases',
   rateLimit({ namespace: 'releases_list', windowMs: 60_000, max: 60 }),
   async (c) => {
-    const channel = parseChannel(c.req.query('channel'));
+    const parsedChannel = parseChannel(c.req.query('channel'));
+    if (!parsedChannel.ok) {
+      return c.json({ error: 'Invalid channel (expected "stable" or "preview")' }, 400);
+    }
     const limit = Math.max(1, Math.min(100, Number(c.req.query('limit') ?? '20') || 20));
-    const all = await listReleases(channel);
+    const all = await listReleases(parsedChannel.channel);
     const items = all.slice(0, limit).map(serializeRelease);
     const body = JSON.stringify({ total: all.length, items });
     const etag = makeEtag(body);
@@ -297,10 +312,13 @@ app.delete(
     if (!VERSION_RE.test(version)) {
       return c.json({ error: 'Invalid version' }, 400);
     }
-    const channel = parseChannel(c.req.query('channel'));
+    const parsedChannel = parseChannel(c.req.query('channel'));
+    if (!parsedChannel.ok) {
+      return c.json({ error: 'Invalid channel (expected "stable" or "preview")' }, 400);
+    }
     const deleteFile = c.req.query('deleteFile') === 'true';
 
-    const removed = await deleteRelease(version, channel);
+    const removed = await deleteRelease(version, parsedChannel.channel);
     if (!removed) {
       return c.json({ error: 'Release not found' }, 404);
     }

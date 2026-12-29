@@ -10,6 +10,20 @@ import {
 
 let dbInstance: SQLiteDatabase | null = null;
 let initPromise: Promise<SQLiteDatabase> | null = null;
+let writeQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Serializes SQLite write transactions so concurrent callers never collide
+ * with "cannot start a transaction within a transaction".
+ */
+export function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = writeQueue.then(fn, fn);
+  writeQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
 
 /**
  * Initializes the YumaPlayer-compatible SQLite database (v39 schema).
@@ -22,27 +36,38 @@ export async function initDatabase(): Promise<SQLiteDatabase> {
   initPromise = (async () => {
     const db = await SQLite.openDatabaseAsync(DB_NAME);
     try {
-      await db.execAsync('PRAGMA journal_mode = WAL;');
-    } catch {
-      // Some web SQLite builds may not support WAL; continue safely.
-    }
-    try {
-      await db.execAsync('PRAGMA foreign_keys = ON;');
-    } catch {
-      // Ignore if unsupported.
-    }
+      try {
+        await db.execAsync('PRAGMA journal_mode = WAL;');
+      } catch {
+        // Some web SQLite builds may not support WAL; continue safely.
+      }
+      try {
+        await db.execAsync('PRAGMA foreign_keys = ON;');
+      } catch {
+        // Ignore if unsupported.
+      }
 
-    await db.execAsync(CREATE_TABLES_SQL);
-    await db.execAsync(CREATE_INDEXES_SQL);
+      await db.execAsync(CREATE_TABLES_SQL);
+      await db.execAsync(CREATE_INDEXES_SQL);
 
-    try {
-      await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION};`);
-    } catch {
-      // Non-fatal metadata pragma.
+      try {
+        const versionRow = await db.getFirstAsync<{ user_version: number }>(
+          'PRAGMA user_version;'
+        );
+        const currentVersion = versionRow?.user_version ?? 0;
+        if (currentVersion < SCHEMA_VERSION) {
+          await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION};`);
+        }
+      } catch {
+        // Non-fatal metadata pragma.
+      }
+
+      dbInstance = db;
+      return db;
+    } catch (initError) {
+      await db.closeAsync().catch(() => {});
+      throw initError;
     }
-
-    dbInstance = db;
-    return db;
   })();
 
   try {

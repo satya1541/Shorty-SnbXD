@@ -6,12 +6,15 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
+import android.view.KeyEvent
 import android.widget.RemoteViews
 
 /**
  * Now Playing AppWidget reading state persisted by ShortyNativeModule in SharedPreferences.
- * Deep-link buttons route directly through shorty://widget paths.
+ * Root tap opens the app via shorty://widget/open; transport buttons broadcast directly
+ * so playback responds without bringing the app UI to the foreground.
  */
 class ShortyWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(
@@ -26,17 +29,37 @@ class ShortyWidgetProvider : AppWidgetProvider() {
 
   override fun onReceive(context: Context, intent: Intent) {
     super.onReceive(context, intent)
-    if (intent.action == ACTION_UPDATE_WIDGET) {
-      val manager = AppWidgetManager.getInstance(context)
-      val component = ComponentName(context, ShortyWidgetProvider::class.java)
-      val ids = manager.getAppWidgetIds(component)
-      onUpdate(context, manager, ids)
+    when (intent.action) {
+      ACTION_UPDATE_WIDGET -> {
+        val manager = AppWidgetManager.getInstance(context)
+        val component = ComponentName(context, ShortyWidgetProvider::class.java)
+        val ids = manager.getAppWidgetIds(component)
+        onUpdate(context, manager, ids)
+      }
+      ACTION_WIDGET_PREV -> dispatchTransportAction(
+        context,
+        "previous",
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS
+      )
+      ACTION_WIDGET_TOGGLE -> dispatchTransportAction(
+        context,
+        "toggle",
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+      )
+      ACTION_WIDGET_NEXT -> dispatchTransportAction(
+        context,
+        "next",
+        KeyEvent.KEYCODE_MEDIA_NEXT
+      )
     }
   }
 
   companion object {
     const val PREFS_NAME = "shorty_widget_prefs"
     const val ACTION_UPDATE_WIDGET = "com.shorty.shortynative.ACTION_UPDATE_WIDGET"
+    const val ACTION_WIDGET_PREV = "com.shorty.player.ACTION_WIDGET_PREV"
+    const val ACTION_WIDGET_TOGGLE = "com.shorty.player.ACTION_WIDGET_TOGGLE"
+    const val ACTION_WIDGET_NEXT = "com.shorty.player.ACTION_WIDGET_NEXT"
 
     const val KEY_TRACK_ID = "track_id"
     const val KEY_TITLE = "title"
@@ -56,6 +79,24 @@ class ShortyWidgetProvider : AppWidgetProvider() {
       context.sendBroadcast(intent)
     }
 
+    private fun dispatchTransportAction(
+      context: Context,
+      action: String,
+      keyCode: Int
+    ) {
+      val listener = ShortyMediaPlaybackService.remoteCommandListener
+      if (listener != null) {
+        listener(action, 0L)
+        return
+      }
+      try {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+      } catch (_: Exception) {
+      }
+    }
+
     private fun buildDeepLinkPendingIntent(
       context: Context,
       uriString: String,
@@ -66,6 +107,23 @@ class ShortyWidgetProvider : AppWidgetProvider() {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
       }
       return PendingIntent.getActivity(
+        context,
+        requestCode,
+        intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      )
+    }
+
+    private fun buildBroadcastPendingIntent(
+      context: Context,
+      action: String,
+      requestCode: Int
+    ): PendingIntent {
+      val intent = Intent(context, ShortyWidgetProvider::class.java).apply {
+        this.action = action
+        setPackage(context.packageName)
+      }
+      return PendingIntent.getBroadcast(
         context,
         requestCode,
         intent,
@@ -94,15 +152,15 @@ class ShortyWidgetProvider : AppWidgetProvider() {
         )
         setOnClickPendingIntent(
           R.id.shorty_widget_prev,
-          buildDeepLinkPendingIntent(context, "shorty://widget/prev", 5002)
+          buildBroadcastPendingIntent(context, ACTION_WIDGET_PREV, 5002)
         )
         setOnClickPendingIntent(
           R.id.shorty_widget_play_pause,
-          buildDeepLinkPendingIntent(context, "shorty://widget/toggle", 5003)
+          buildBroadcastPendingIntent(context, ACTION_WIDGET_TOGGLE, 5003)
         )
         setOnClickPendingIntent(
           R.id.shorty_widget_next,
-          buildDeepLinkPendingIntent(context, "shorty://widget/next", 5004)
+          buildBroadcastPendingIntent(context, ACTION_WIDGET_NEXT, 5004)
         )
       }
 

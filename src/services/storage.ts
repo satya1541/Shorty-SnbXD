@@ -122,10 +122,8 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
 
 // In-memory fallback map used when native AsyncStorage is unavailable (web SSR, tests).
 const memoryStore = new Map<string, string>();
-let asyncStorageBroken = false;
 
 function isNativeAsyncStorageUsable(): boolean {
-  if (asyncStorageBroken) return false;
   return (
     AsyncStorage !== null &&
     typeof AsyncStorage === 'object' &&
@@ -145,8 +143,8 @@ export const SafeStorage = {
           memoryStore.set(key, value);
         }
         return value;
-      } catch {
-        asyncStorageBroken = true;
+      } catch (error) {
+        console.warn('[SafeStorage] getItem failed, falling back to memory:', error);
       }
     }
     return memoryStore.get(key) ?? null;
@@ -157,8 +155,8 @@ export const SafeStorage = {
     if (isNativeAsyncStorageUsable()) {
       try {
         await AsyncStorage.setItem(key, value);
-      } catch {
-        asyncStorageBroken = true;
+      } catch (error) {
+        console.warn('[SafeStorage] setItem failed, falling back to memory:', error);
       }
     }
   },
@@ -168,8 +166,8 @@ export const SafeStorage = {
     if (isNativeAsyncStorageUsable()) {
       try {
         await AsyncStorage.removeItem(key);
-      } catch {
-        asyncStorageBroken = true;
+      } catch (error) {
+        console.warn('[SafeStorage] removeItem failed, falling back to memory:', error);
       }
     }
   },
@@ -178,8 +176,8 @@ export const SafeStorage = {
     if (isNativeAsyncStorageUsable()) {
       try {
         return await AsyncStorage.getAllKeys();
-      } catch {
-        asyncStorageBroken = true;
+      } catch (error) {
+        console.warn('[SafeStorage] getAllKeys failed, falling back to memory:', error);
       }
     }
     return Array.from(memoryStore.keys());
@@ -192,8 +190,8 @@ export const SafeStorage = {
     if (isNativeAsyncStorageUsable() && keys.length > 0) {
       try {
         await AsyncStorage.multiRemove(keys);
-      } catch {
-        asyncStorageBroken = true;
+      } catch (error) {
+        console.warn('[SafeStorage] multiRemove failed, falling back to memory:', error);
       }
     }
   },
@@ -203,8 +201,8 @@ export const SafeStorage = {
     if (isNativeAsyncStorageUsable()) {
       try {
         await AsyncStorage.clear();
-      } catch {
-        asyncStorageBroken = true;
+      } catch (error) {
+        console.warn('[SafeStorage] clear failed, falling back to memory:', error);
       }
     }
   },
@@ -246,18 +244,21 @@ async function isSecureStoreAvailable(): Promise<boolean> {
 export const SecureVault = {
   async getItem(key: string): Promise<string | null> {
     const safeKey = sanitizeSecureKey(key);
+    const fallbackKey = `${SECURE_FALLBACK_PREFIX}${safeKey}`;
     if (await isSecureStoreAvailable()) {
       try {
-        return await SecureStore.getItemAsync(safeKey);
+        const val = await SecureStore.getItemAsync(safeKey);
+        if (val !== null) return val;
       } catch {
         // Fall through to SafeStorage fallback.
       }
     }
-    return SafeStorage.getItem(`${SECURE_FALLBACK_PREFIX}${safeKey}`);
+    return SafeStorage.getItem(fallbackKey);
   },
 
   async setItem(key: string, value: string): Promise<void> {
     const safeKey = sanitizeSecureKey(key);
+    const fallbackKey = `${SECURE_FALLBACK_PREFIX}${safeKey}`;
     if (!value) {
       await SecureVault.removeItem(safeKey);
       return;
@@ -265,12 +266,18 @@ export const SecureVault = {
     if (await isSecureStoreAvailable()) {
       try {
         await SecureStore.setItemAsync(safeKey, value);
+        await SafeStorage.removeItem(fallbackKey);
         return;
       } catch {
+        try {
+          await SecureStore.deleteItemAsync(safeKey);
+        } catch {
+          // Ignore deletion errors so fallback write still succeeds.
+        }
         // Fall through to SafeStorage fallback.
       }
     }
-    await SafeStorage.setItem(`${SECURE_FALLBACK_PREFIX}${safeKey}`, value);
+    await SafeStorage.setItem(fallbackKey, value);
   },
 
   async removeItem(key: string): Promise<void> {

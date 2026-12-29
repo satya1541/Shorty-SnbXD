@@ -448,11 +448,11 @@ export function normalizeForMatch(text: string | null | undefined): string {
   return text
     .replace(/\s*\|\s*.*$/, '')
     .toLowerCase()
-    .normalize('NFKD')
+    .normalize('NFKC')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[\[(][^\])]*[\])]/g, ' ')
     .replace(/\b(feat|ft|featuring|official|video|audio|lyrics|lyric|mv|remaster|remastered|version|edit|explicit|hd|4k)\b/gi, ' ')
-    .replace(/[^a-z0-9\u0900-\u097f\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]+/g, ' ')
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }

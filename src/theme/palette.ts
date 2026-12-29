@@ -52,6 +52,8 @@ export interface BuildYumaPaletteOptions {
 }
 
 const HEX_RE = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const RGB_RE =
+  /^rgba?\(\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)(?:\s*,\s*[0-9]+(?:\.[0-9]+)?)?\s*\)$/i;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -86,9 +88,17 @@ export function rgbToHex({ r, g, b }: RgbColor): string {
   return `#${toByte(r)}${toByte(g)}${toByte(b)}`.toUpperCase();
 }
 
-export function hexToRgba(hex: string, alpha: number): string {
-  const { r, g, b } = hexToRgb(hex);
+export function hexToRgba(input: string, alpha: number): string {
   const a = clamp(alpha, 0, 1);
+  const trimmed = input?.trim() ?? '';
+  const rgbMatch = RGB_RE.exec(trimmed);
+  if (rgbMatch) {
+    const r = Math.round(clamp(Number(rgbMatch[1]), 0, 255));
+    const g = Math.round(clamp(Number(rgbMatch[2]), 0, 255));
+    const b = Math.round(clamp(Number(rgbMatch[3]), 0, 255));
+    return `rgba(${r}, ${g}, ${b}, ${Number(a.toFixed(3))})`;
+  }
+  const { r, g, b } = hexToRgb(trimmed);
   return `rgba(${r}, ${g}, ${b}, ${Number(a.toFixed(3))})`;
 }
 

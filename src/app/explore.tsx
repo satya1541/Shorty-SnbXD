@@ -236,8 +236,8 @@ export default function ExploreScreen() {
                       key={`${item.browseId}_${item.params}_${item.title}`}
                       onPress={() => {
                         router.push({
-                          pathname: '/playlist/[id]',
-                          params: { id: item.browseId, source: 'youtube' },
+                          pathname: '/(tabs)/search',
+                          params: { q: item.title },
                         });
                       }}
                       style={[

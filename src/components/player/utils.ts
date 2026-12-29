@@ -37,20 +37,27 @@ export function getQualityBadge(
 ): QualityBadgeInfo {
   const resolved = source ?? track?.source ?? 'youtube';
   if (resolved === 'flac') {
-    if (codec === 'aac') {
+    const normalizedCodec = codec?.toLowerCase() ?? '';
+    if (normalizedCodec.includes('flac')) {
+      return { label: 'FLAC', accent: true };
+    }
+    if (normalizedCodec.includes('aac')) {
       return { label: 'AAC', accent: false };
     }
-    if (codec === 'mp3') {
+    if (normalizedCodec.includes('mp3')) {
       return { label: 'MP3', accent: false };
     }
-    return { label: 'FLAC', accent: true };
+    if (normalizedCodec.includes('opus')) {
+      return { label: 'OPUS', accent: false };
+    }
+    return { label: 'AUDIO', accent: false };
   }
   if (resolved === 'local' || track?.isLocal) {
     return { label: 'LOCAL', accent: false };
   }
   if (resolved === 'jiosaavn') {
     const kbps = track?.bitrate;
-    return { label: kbps && kbps >= 160 ? `${kbps}k` : '320k', accent: true };
+    return { label: kbps && kbps > 0 ? `${kbps}k` : 'AAC', accent: Boolean(kbps && kbps >= 256) };
   }
   return { label: 'YT OPUS', accent: false };
 }

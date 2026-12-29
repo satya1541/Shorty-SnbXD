@@ -4,5 +4,5 @@
   android:minWidth="250dp"
   android:minHeight="72dp"
   android:resizeMode="horizontal|vertical"
-  android:updatePeriodMillis="1800000"
+  android:updatePeriodMillis="0"
   android:widgetCategory="home_screen" />

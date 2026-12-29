@@ -29,11 +29,14 @@ export function getReleasesPrefix(): string {
   return `api/${cleaned}`;
 }
 
+const SAFE_APK_KEY_RE = /^[a-zA-Z0-9/_-]+\/[a-zA-Z0-9._-]+\.apk$/i;
+
 export function isValidApkKey(s3Key: string): boolean {
   const key = s3Key.trim();
   if (!key || key.includes('..') || key.includes('\\') || key.startsWith('/')) return false;
+  if (!SAFE_APK_KEY_RE.test(key)) return false;
   const prefix = getReleasesPrefix();
-  return key.startsWith(`${prefix}/`) && /\.apk$/i.test(key);
+  return key.startsWith(`${prefix}/`);
 }
 
 export function sanitizeApkFileName(version: string, rawFileName?: string): string {

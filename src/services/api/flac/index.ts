@@ -204,6 +204,42 @@ function isMp3MagicBytes(bytes: Uint8Array): boolean {
   return false;
 }
 
+const MAX_PROBE_BUFFERED_BYTES = 64 * 1024;
+
+async function readProbePrefix(
+  res: Response,
+  maxBytes: number = 64
+): Promise<{ bytes: Uint8Array; tooLargeUnranged: boolean }> {
+  const clHeader = res.headers.get('content-length');
+  const contentLength = clHeader ? Number(clHeader) : NaN;
+  const isUnrangedFullBody =
+    res.status === 200 &&
+    (!Number.isFinite(contentLength) || contentLength > MAX_PROBE_BUFFERED_BYTES);
+
+  if (isUnrangedFullBody) {
+    const reader = res.body?.getReader?.();
+    if (!reader) {
+      return { bytes: new Uint8Array(0), tooLargeUnranged: true };
+    }
+    const collected = new Uint8Array(maxBytes);
+    let offset = 0;
+    try {
+      while (offset < maxBytes) {
+        const { done, value } = await reader.read();
+        if (done || !value || value.length === 0) break;
+        const take = Math.min(value.length, maxBytes - offset);
+        collected.set(value.subarray(0, take), offset);
+        offset += take;
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+    return { bytes: collected.subarray(0, offset), tooLargeUnranged: false };
+  }
+
+  return { bytes: new Uint8Array(await res.arrayBuffer()), tooLargeUnranged: false };
+}
+
 async function verifyFlacProbe(
   res: Response,
   durationSec?: number
@@ -234,7 +270,7 @@ async function verifyFlacProbe(
   if (isMp4Aac) {
     let magicHex: string | undefined;
     try {
-      const buf = new Uint8Array(await res.arrayBuffer());
+      const { bytes: buf } = await readProbePrefix(res, 64);
       if (buf.length >= 4) magicHex = bytesToHex(buf, Math.min(buf.length, 8));
     } catch {
       // Ignore small probe body read error when headers already confirm audio/mp4.
@@ -255,7 +291,7 @@ async function verifyFlacProbe(
   if (isMp3) {
     let magicHex: string | undefined;
     try {
-      const buf = new Uint8Array(await res.arrayBuffer());
+      const { bytes: buf } = await readProbePrefix(res, 64);
       if (buf.length >= 4) {
         magicHex = bytesToHex(buf, Math.min(buf.length, 8));
         if (!isMp3MagicBytes(buf)) {
@@ -296,38 +332,46 @@ async function verifyFlacProbe(
     };
   }
   try {
-    const buf = new Uint8Array(await res.arrayBuffer());
-    const hasMagic = isFlacMagicBytes(buf);
-    if (!hasMagic && buf.length >= 4) {
+    const { bytes: buf, tooLargeUnranged } = await readProbePrefix(res, 64);
+    if (tooLargeUnranged) {
       return {
         ok: false,
         mimeType: ct || 'application/octet-stream',
         isFlac: false,
         codec: 'flac',
         contentRangeBytes,
-        rejectReason: 'non-flac-magic',
-        magicHex: bytesToHex(buf, 4),
+        rejectReason: 'unranged-large-body',
+      };
+    }
+    const hasMagic = isFlacMagicBytes(buf);
+    if (buf.length < 4 || !hasMagic) {
+      return {
+        ok: false,
+        mimeType: ct || 'application/octet-stream',
+        isFlac: false,
+        codec: 'flac',
+        contentRangeBytes,
+        rejectReason: buf.length < 4 ? 'empty-or-short-body' : 'non-flac-magic',
+        magicHex: buf.length > 0 ? bytesToHex(buf, 4) : undefined,
       };
     }
     return {
       ok: true,
       mimeType: ct || 'audio/flac',
-      isFlac: hasMagic || ct.includes('flac'),
+      isFlac: true,
       codec: 'flac',
       bitrateKbps: 1000,
       contentRangeBytes,
-      magicHex: buf.length >= 4 ? bytesToHex(buf, 4) : undefined,
+      magicHex: bytesToHex(buf, 4),
     };
   } catch (err) {
-    const ok = ct.includes('flac');
     return {
-      ok,
-      mimeType: ct || 'audio/flac',
-      isFlac: ok,
+      ok: false,
+      mimeType: ct || 'application/octet-stream',
+      isFlac: false,
       codec: 'flac',
-      bitrateKbps: ok ? 1000 : undefined,
       contentRangeBytes,
-      rejectReason: ok ? undefined : `probe-read-err:${err instanceof Error ? err.name : 'unknown'}`,
+      rejectReason: `probe-read-err:${err instanceof Error ? err.name : 'unknown'}`,
     };
   }
 }

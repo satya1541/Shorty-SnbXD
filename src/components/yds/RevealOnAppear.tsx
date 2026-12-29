@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
@@ -39,8 +39,9 @@ export function RevealOnAppear({
   children,
 }: RevealOnAppearProps) {
   const { appearance } = useTheme();
-  const alreadySeen = seenKeys.has(revealKey);
-  const shouldAnimate = enabled && !appearance.reduceMotion && !alreadySeen;
+  const [shouldAnimate] = useState(
+    () => enabled && !appearance.reduceMotion && !seenKeys.has(revealKey)
+  );
   const progress = useSharedValue(shouldAnimate ? 0 : 1);
 
   useEffect(() => {
@@ -60,10 +61,6 @@ export function RevealOnAppear({
     opacity: progress.value,
     transform: [{ translateY: (1 - progress.value) * distance }],
   }));
-
-  if (!shouldAnimate && !style) {
-    return <>{children}</>;
-  }
 
   return <Animated.View style={[style, animStyle]}>{children}</Animated.View>;
 }

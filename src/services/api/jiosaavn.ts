@@ -132,8 +132,11 @@ function parseSaavnSongRaw(raw: unknown, quality: StreamingQuality = 'very_high'
   if (!decrypted) return null;
 
   const raw320Flag = moreInfo['320kbps'] ?? r['320kbps'];
-  const has320 = raw320Flag === 'true' || raw320Flag === true;
   const is320ExplicitlyFalse = raw320Flag === 'false' || raw320Flag === false;
+  const has320 =
+    raw320Flag === 'true' ||
+    raw320Flag === true ||
+    (!is320ExplicitlyFalse && /_320\./i.test(decrypted));
   const { url: streamUrl, bitrateKbps } = rewriteSaavnQualityUrl(decrypted, quality, has320);
 
   const id = String(r.id ?? '').trim();

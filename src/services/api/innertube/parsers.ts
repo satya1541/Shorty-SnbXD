@@ -1111,20 +1111,17 @@ export function parseAlbumResponse(root: unknown, browseId: string): Album | nul
   const thumbnailUrl = extractBestThumbnail(header, 1200);
   const year = parseYearFromRuns(subtitleRuns);
 
-  const shelfContents =
-    asArray(
-      safeGet(data, [
-        'contents',
-        'twoColumnBrowseResultsRenderer',
-        'secondaryContents',
-        'sectionListRenderer',
-        'contents',
-        0,
-        'musicShelfRenderer',
-        'contents',
-      ])
-    ) ??
-    asArray(
+  const shelfContents = asArray(
+    safeGet(data, [
+      'contents',
+      'twoColumnBrowseResultsRenderer',
+      'secondaryContents',
+      'sectionListRenderer',
+      'contents',
+      0,
+      'musicShelfRenderer',
+      'contents',
+    ]) ??
       safeGet(data, [
         'contents',
         'singleColumnBrowseResultsRenderer',
@@ -1138,7 +1135,7 @@ export function parseAlbumResponse(root: unknown, browseId: string): Album | nul
         'musicShelfRenderer',
         'contents',
       ])
-    );
+  );
 
   const songs: Track[] = [];
   for (const item of shelfContents) {
@@ -1214,20 +1211,17 @@ export function parsePlaylistResponse(root: unknown, browseId: string): Playlist
   const description = cleanText(joinRuns(asArray(safeGet(header, ['description', 'runs'])))) || null;
   const thumbnailUrl = extractBestThumbnail(header, 1200);
 
-  const shelfContents =
-    asArray(
-      safeGet(data, [
-        'contents',
-        'twoColumnBrowseResultsRenderer',
-        'secondaryContents',
-        'sectionListRenderer',
-        'contents',
-        0,
-        'musicPlaylistShelfRenderer',
-        'contents',
-      ])
-    ) ??
-    asArray(
+  const shelfContents = asArray(
+    safeGet(data, [
+      'contents',
+      'twoColumnBrowseResultsRenderer',
+      'secondaryContents',
+      'sectionListRenderer',
+      'contents',
+      0,
+      'musicPlaylistShelfRenderer',
+      'contents',
+    ]) ??
       safeGet(data, [
         'contents',
         'singleColumnBrowseResultsRenderer',
@@ -1241,7 +1235,7 @@ export function parsePlaylistResponse(root: unknown, browseId: string): Playlist
         'musicPlaylistShelfRenderer',
         'contents',
       ])
-    );
+  );
 
   const songs: Track[] = [];
   for (const item of shelfContents) {

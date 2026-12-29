@@ -172,63 +172,22 @@ export default function PlaylistDetailScreen() {
         }}
       >
         {/* Morphing Playlist Hero (YumaMorphingHeader.kt parity) */}
-        <YumaMorphingHeader
-          imageUrl={playlist?.thumbnailUrl}
-          scrollY={scrollY}
-          type="playlist"
-          loading={loading && !playlist}
-        >
-          <View style={[styles.topNav, { paddingTop: insets.top + Spacing.sm, position: 'absolute', top: 0, left: 0, right: 0 }]}>
-            <YumaPressable
-              onPress={() => router.back()}
-              style={[
-                styles.navBtn,
-                {
-                  backgroundColor: hexToRgba(palette.background, 0.56),
-                  borderColor: palette.glassBorder,
-                },
-              ]}
-              accessibilityLabel="Go back"
-            >
-              <ArrowLeft size={20} color={palette.onSurface} />
-            </YumaPressable>
-
-            <View style={styles.topRightActions}>
-              {playlist && songs.length > 0 ? (
-                <YumaPressable
-                  onPress={handleExport}
-                  style={[
-                    styles.navBtn,
-                    {
-                      backgroundColor: hexToRgba(palette.background, 0.56),
-                      borderColor: palette.glassBorder,
-                    },
-                  ]}
-                  accessibilityLabel="Export playlist"
-                >
-                  <Download size={18} color={palette.onSurface} />
-                </YumaPressable>
-              ) : null}
-
-              {isCustom ? (
-                <YumaPressable
-                  onPress={handleDeletePlaylist}
-                  style={[
-                    styles.navBtn,
-                    {
-                      backgroundColor: hexToRgba(palette.error, 0.16),
-                      borderColor: hexToRgba(palette.error, 0.36),
-                    },
-                  ]}
-                  accessibilityLabel="Delete playlist"
-                >
-                  <Trash2 size={18} color={palette.error} />
-                </YumaPressable>
-              ) : null}
-            </View>
+        <View style={styles.heroWrap}>
+          <View pointerEvents="none" style={styles.heroBackdrop}>
+            <YumaMorphingHeader
+              imageUrl={playlist?.thumbnailUrl}
+              scrollY={scrollY}
+              type="playlist"
+              loading={loading && !playlist}
+            />
           </View>
 
-          <View style={styles.heroContent}>
+          <View
+            style={[
+              styles.heroContent,
+              { paddingTop: insets.top + 68 },
+            ]}
+          >
             {loading && !playlist ? (
               <>
                 <ShimmerBox width={180} height={180} borderRadius={Radius.md + 4} />
@@ -325,7 +284,7 @@ export default function PlaylistDetailScreen() {
               </View>
             ) : null}
           </View>
-        </YumaMorphingHeader>
+        </View>
 
         <View style={styles.body}>
           <SectionHeader title="Tracks" />
@@ -355,6 +314,60 @@ export default function PlaylistDetailScreen() {
           )}
         </View>
       </Animated.ScrollView>
+
+      {/* Pinned top navigation overlay so back/actions stay accessible on scroll */}
+      <View
+        pointerEvents="box-none"
+        style={[styles.topNav, { paddingTop: insets.top + Spacing.sm }]}
+      >
+        <YumaPressable
+          onPress={() => router.back()}
+          style={[
+            styles.navBtn,
+            {
+              backgroundColor: hexToRgba(palette.background, 0.56),
+              borderColor: palette.glassBorder,
+            },
+          ]}
+          accessibilityLabel="Go back"
+        >
+          <ArrowLeft size={20} color={palette.onSurface} />
+        </YumaPressable>
+
+        <View style={styles.topRightActions}>
+          {playlist && songs.length > 0 ? (
+            <YumaPressable
+              onPress={handleExport}
+              style={[
+                styles.navBtn,
+                {
+                  backgroundColor: hexToRgba(palette.background, 0.56),
+                  borderColor: palette.glassBorder,
+                },
+              ]}
+              accessibilityLabel="Export playlist"
+            >
+              <Download size={18} color={palette.onSurface} />
+            </YumaPressable>
+          ) : null}
+
+          {isCustom ? (
+            <YumaPressable
+              onPress={handleDeletePlaylist}
+              style={[
+                styles.navBtn,
+                {
+                  backgroundColor: hexToRgba(palette.error, 0.16),
+                  borderColor: hexToRgba(palette.error, 0.36),
+                },
+              ]}
+              accessibilityLabel="Delete playlist"
+            >
+              <Trash2 size={18} color={palette.error} />
+            </YumaPressable>
+          ) : null}
+        </View>
+      </View>
     </View>
   );
 }
@@ -364,9 +377,22 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   heroWrap: {
+    position: 'relative',
+    minHeight: 340,
     paddingBottom: Spacing.lg,
   },
+  heroBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
   topNav: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -392,8 +418,8 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   coverWrap: {
-    width: 210,
-    height: 210,
+    width: 180,
+    height: 180,
     borderRadius: Radius.sheetList,
     borderWidth: 0.5,
     overflow: 'hidden',

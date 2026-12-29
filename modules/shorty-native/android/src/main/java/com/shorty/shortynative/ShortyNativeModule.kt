@@ -455,7 +455,7 @@ class ShortyNativeModule : Module() {
           applied = MODE_SONG_RATE
           reason = "Connect a USB DAC to enable bit-perfect or exclusive output."
         } else {
-          applied = MODE_BIT_PERFECT
+          applied = MODE_SONG_RATE
           reason = "Exclusive USB mixer behavior requires Android 14 (API 34+)."
         }
       }

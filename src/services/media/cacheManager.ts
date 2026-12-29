@@ -204,32 +204,62 @@ function isValidOfflineEntry(value: unknown): value is OfflineDownloadEntry {
 
 let cacheIndexMem: Record<string, CacheEntry> | null = null;
 let offlineIndexMem: Record<string, OfflineDownloadEntry> | null = null;
+let cacheIndexLoadPromise: Promise<Record<string, CacheEntry>> | null = null;
+let offlineIndexLoadPromise: Promise<Record<string, OfflineDownloadEntry>> | null = null;
+let cacheIndexLock: Promise<void> = Promise.resolve();
+let offlineIndexLock: Promise<void> = Promise.resolve();
+
+function withCacheIndexLock<T>(fn: () => Promise<T>): Promise<T> {
+  const result = cacheIndexLock.then(fn, fn);
+  cacheIndexLock = result.then(
+    () => undefined,
+    () => undefined
+  );
+  return result;
+}
+
+function withOfflineIndexLock<T>(fn: () => Promise<T>): Promise<T> {
+  const result = offlineIndexLock.then(fn, fn);
+  offlineIndexLock = result.then(
+    () => undefined,
+    () => undefined
+  );
+  return result;
+}
 
 async function readCacheIndex(): Promise<Record<string, CacheEntry>> {
   if (cacheIndexMem) return cacheIndexMem;
-  try {
-    const raw = await AsyncStorage.getItem(LRU_CACHE_STORAGE_KEY);
-    if (!raw) {
-      cacheIndexMem = {};
-      return cacheIndexMem;
-    }
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) {
-      cacheIndexMem = {};
-      return cacheIndexMem;
-    }
+  if (cacheIndexLoadPromise) return cacheIndexLoadPromise;
 
-    const result: Record<string, CacheEntry> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (isValidCacheEntry(value)) {
-        result[key] = value;
+  cacheIndexLoadPromise = (async () => {
+    try {
+      const raw = await AsyncStorage.getItem(LRU_CACHE_STORAGE_KEY);
+      if (!raw) {
+        cacheIndexMem = {};
+        return cacheIndexMem;
       }
+      const parsed: unknown = JSON.parse(raw);
+      if (!isRecord(parsed)) {
+        cacheIndexMem = {};
+        return cacheIndexMem;
+      }
+
+      const result: Record<string, CacheEntry> = {};
+      for (const [key, value] of Object.entries(parsed)) {
+        if (isValidCacheEntry(value)) {
+          result[key] = value;
+        }
+      }
+      cacheIndexMem = result;
+      return result;
+    } catch {
+      return {};
+    } finally {
+      cacheIndexLoadPromise = null;
     }
-    cacheIndexMem = result;
-    return result;
-  } catch {
-    return {};
-  }
+  })();
+
+  return cacheIndexLoadPromise;
 }
 
 async function writeCacheIndex(index: Record<string, CacheEntry>): Promise<void> {
@@ -239,29 +269,37 @@ async function writeCacheIndex(index: Record<string, CacheEntry>): Promise<void>
 
 async function readOfflineIndex(): Promise<Record<string, OfflineDownloadEntry>> {
   if (offlineIndexMem) return offlineIndexMem;
-  try {
-    const raw = await AsyncStorage.getItem(OFFLINE_DOWNLOADS_STORAGE_KEY);
-    if (!raw) {
-      offlineIndexMem = {};
-      return offlineIndexMem;
-    }
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) {
-      offlineIndexMem = {};
-      return offlineIndexMem;
-    }
+  if (offlineIndexLoadPromise) return offlineIndexLoadPromise;
 
-    const result: Record<string, OfflineDownloadEntry> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (isValidOfflineEntry(value)) {
-        result[key] = value;
+  offlineIndexLoadPromise = (async () => {
+    try {
+      const raw = await AsyncStorage.getItem(OFFLINE_DOWNLOADS_STORAGE_KEY);
+      if (!raw) {
+        offlineIndexMem = {};
+        return offlineIndexMem;
       }
+      const parsed: unknown = JSON.parse(raw);
+      if (!isRecord(parsed)) {
+        offlineIndexMem = {};
+        return offlineIndexMem;
+      }
+
+      const result: Record<string, OfflineDownloadEntry> = {};
+      for (const [key, value] of Object.entries(parsed)) {
+        if (isValidOfflineEntry(value)) {
+          result[key] = value;
+        }
+      }
+      offlineIndexMem = result;
+      return result;
+    } catch {
+      return {};
+    } finally {
+      offlineIndexLoadPromise = null;
     }
-    offlineIndexMem = result;
-    return result;
-  } catch {
-    return {};
-  }
+  })();
+
+  return offlineIndexLoadPromise;
 }
 
 async function writeOfflineIndex(index: Record<string, OfflineDownloadEntry>): Promise<void> {
@@ -310,20 +348,22 @@ async function pruneAndEvictCacheIndex(
 export async function getCachedAudioUri(trackId: string): Promise<string | null> {
   if (Platform.OS === 'web') return null;
 
-  const index = await readCacheIndex();
-  const entry = index[trackId];
-  if (!entry) return null;
+  return withCacheIndexLock(async () => {
+    const index = await readCacheIndex();
+    const entry = index[trackId];
+    if (!entry) return null;
 
-  const file = new File(entry.localUri);
-  if (!file.exists) {
-    delete index[trackId];
-    await writeCacheIndex(index);
-    return null;
-  }
+    const file = new File(entry.localUri);
+    if (!file.exists) {
+      delete index[trackId];
+      await writeCacheIndex(index);
+      return null;
+    }
 
-  entry.lastAccessedAt = Date.now();
-  void writeCacheIndex(index).catch(() => {});
-  return entry.localUri;
+    entry.lastAccessedAt = Date.now();
+    await writeCacheIndex(index).catch(() => {});
+    return entry.localUri;
+  });
 }
 
 /**
@@ -347,18 +387,29 @@ export async function cacheAudioFromUrl(
   const fileName = `${sanitizeFileKey(trackId)}${extension}`;
   const cacheDir = getCacheDirectory();
   const destination = new File(cacheDir, fileName);
+  const tempFile = new File(
+    cacheDir,
+    `${fileName}.${Date.now()}_${Math.random().toString(36).slice(2, 8)}.tmp`
+  );
 
   try {
-    const downloaded = await File.downloadFileAsync(url, destination, {
+    const downloaded = await File.downloadFileAsync(url, tempFile, {
       headers,
       idempotent: true,
     });
 
     const sizeBytes = getFileSize(downloaded);
+    if (sizeBytes <= 0) {
+      safeDeleteFile(downloaded);
+      return null;
+    }
+
+    await downloaded.move(destination, { overwrite: true });
+
     const now = Date.now();
     const entry: CacheEntry = {
       trackId,
-      localUri: downloaded.uri,
+      localUri: destination.uri,
       fileName,
       sizeBytes,
       cachedAt: now,
@@ -366,12 +417,14 @@ export async function cacheAudioFromUrl(
       mimeType: inferMimeTypeFromExtension(fileName, mimeType),
     };
 
-    const index = await readCacheIndex();
-    index[trackId] = entry;
-    await pruneAndEvictCacheIndex(index, MAX_CACHE_BYTES);
-    return downloaded.uri;
+    await withCacheIndexLock(async () => {
+      const index = await readCacheIndex();
+      index[trackId] = entry;
+      await pruneAndEvictCacheIndex(index, MAX_CACHE_BYTES);
+    });
+    return destination.uri;
   } catch {
-    safeDeleteFile(destination);
+    safeDeleteFile(tempFile);
     return null;
   }
 }
@@ -390,40 +443,46 @@ export async function getCacheStats(): Promise<CacheStats> {
     };
   }
 
-  const index = await readCacheIndex();
-  const pruned = await pruneAndEvictCacheIndex(index, MAX_CACHE_BYTES);
-  const entries = Object.values(pruned).sort((a, b) => b.lastAccessedAt - a.lastAccessedAt);
-  const totalBytes = entries.reduce((sum, entry) => sum + entry.sizeBytes, 0);
+  return withCacheIndexLock(async () => {
+    const index = await readCacheIndex();
+    const pruned = await pruneAndEvictCacheIndex(index, MAX_CACHE_BYTES);
+    const entries = Object.values(pruned).sort((a, b) => b.lastAccessedAt - a.lastAccessedAt);
+    const totalBytes = entries.reduce((sum, entry) => sum + entry.sizeBytes, 0);
 
-  return {
-    totalBytes,
-    maxBytes: MAX_CACHE_BYTES,
-    entryCount: entries.length,
-    utilizationRatio: MAX_CACHE_BYTES > 0 ? Math.min(1, totalBytes / MAX_CACHE_BYTES) : 0,
-    entries,
-  };
+    return {
+      totalBytes,
+      maxBytes: MAX_CACHE_BYTES,
+      entryCount: entries.length,
+      utilizationRatio: MAX_CACHE_BYTES > 0 ? Math.min(1, totalBytes / MAX_CACHE_BYTES) : 0,
+      entries,
+    };
+  });
 }
 
 /**
  * Deletes every cached audio file and clears the LRU cache metadata index.
  */
 export async function clearAudioCache(): Promise<void> {
-  if (Platform.OS !== 'web') {
-    try {
-      const dir = new Directory(Paths.cache, CACHE_DIR_NAME);
-      if (dir.exists) {
-        dir.delete();
-      }
-    } catch {
-      // Fall back to deleting indexed entries individually.
-      const index = await readCacheIndex();
-      for (const entry of Object.values(index)) {
-        safeDeleteFile(entry.localUri);
+  await withCacheIndexLock(async () => {
+    if (Platform.OS !== 'web') {
+      try {
+        const dir = new Directory(Paths.cache, CACHE_DIR_NAME);
+        if (dir.exists) {
+          dir.delete();
+        }
+      } catch {
+        // Fall back to deleting indexed entries individually.
+        const index = await readCacheIndex();
+        for (const entry of Object.values(index)) {
+          safeDeleteFile(entry.localUri);
+        }
       }
     }
-  }
 
-  await AsyncStorage.removeItem(LRU_CACHE_STORAGE_KEY);
+    cacheIndexMem = {};
+    cacheIndexLoadPromise = null;
+    await AsyncStorage.removeItem(LRU_CACHE_STORAGE_KEY);
+  });
 }
 
 /**
@@ -444,11 +503,12 @@ export async function downloadTrackOffline(
   const fileName = `${sanitizeFileKey(track.id)}${extension}`;
   const offlineDir = getOfflineDirectory();
   const destination = new File(offlineDir, fileName);
+  const tempFile = new File(
+    offlineDir,
+    `${fileName}.${Date.now()}_${Math.random().toString(36).slice(2, 8)}.tmp`
+  );
 
-  // Remove any previous download at the same path so createDownloadTask never collides.
-  safeDeleteFile(destination);
-
-  const task = File.createDownloadTask(url, destination, {
+  const task = File.createDownloadTask(url, tempFile, {
     headers,
     onProgress: onProgress
       ? ({ bytesWritten, totalBytes }) => {
@@ -462,18 +522,27 @@ export async function downloadTrackOffline(
   try {
     const file = await task.downloadAsync();
     if (!file) {
+      safeDeleteFile(tempFile);
       throw new Error(`Offline download paused unexpectedly for track "${track.title}".`);
     }
 
     const sizeBytes = getFileSize(file);
+    if (sizeBytes <= 0) {
+      safeDeleteFile(file);
+      throw new Error(`Offline download produced an empty file for track "${track.title}".`);
+    }
+
+    // Only replace an existing working offline file after the new download succeeds.
+    await file.move(destination, { overwrite: true });
+
     const entry: OfflineDownloadEntry = {
       trackId: track.id,
       track: {
         ...track,
         isLocal: true,
-        localUri: file.uri,
+        localUri: destination.uri,
       },
-      localUri: file.uri,
+      localUri: destination.uri,
       fileName,
       sizeBytes,
       downloadedAt: Date.now(),
@@ -481,13 +550,15 @@ export async function downloadTrackOffline(
       sourceUrl: url,
     };
 
-    const index = await readOfflineIndex();
-    index[track.id] = entry;
-    await writeOfflineIndex(index);
+    await withOfflineIndexLock(async () => {
+      const index = await readOfflineIndex();
+      index[track.id] = entry;
+      await writeOfflineIndex(index);
+    });
 
     return entry;
   } catch (error) {
-    safeDeleteFile(destination);
+    safeDeleteFile(tempFile);
     throw error;
   } finally {
     task.release();
@@ -500,65 +571,71 @@ export async function downloadTrackOffline(
 export async function getOfflineUri(trackId: string): Promise<string | null> {
   if (Platform.OS === 'web') return null;
 
-  const index = await readOfflineIndex();
-  const entry = index[trackId];
-  if (!entry) return null;
+  return withOfflineIndexLock(async () => {
+    const index = await readOfflineIndex();
+    const entry = index[trackId];
+    if (!entry) return null;
 
-  const file = new File(entry.localUri);
-  if (!file.exists) {
-    delete index[trackId];
-    await writeOfflineIndex(index);
-    return null;
-  }
+    const file = new File(entry.localUri);
+    if (!file.exists) {
+      delete index[trackId];
+      await writeOfflineIndex(index);
+      return null;
+    }
 
-  return entry.localUri;
+    return entry.localUri;
+  });
 }
 
 /**
  * Deletes an offline download from disk and removes it from the persisted index.
  */
 export async function deleteOfflineDownload(trackId: string): Promise<boolean> {
-  const index = await readOfflineIndex();
-  const entry = index[trackId];
-  if (!entry) return false;
+  return withOfflineIndexLock(async () => {
+    const index = await readOfflineIndex();
+    const entry = index[trackId];
+    if (!entry) return false;
 
-  if (Platform.OS !== 'web') {
-    safeDeleteFile(entry.localUri);
-  }
+    if (Platform.OS !== 'web') {
+      safeDeleteFile(entry.localUri);
+    }
 
-  delete index[trackId];
-  await writeOfflineIndex(index);
-  return true;
+    delete index[trackId];
+    await writeOfflineIndex(index);
+    return true;
+  });
 }
 
 /**
  * Lists all valid offline downloads sorted newest-first, pruning entries missing on disk.
  */
 export async function listOfflineDownloads(): Promise<OfflineDownloadEntry[]> {
-  const index = await readOfflineIndex();
-  if (Platform.OS === 'web') {
-    return Object.values(index).sort((a, b) => b.downloadedAt - a.downloadedAt);
-  }
-
-  let dirty = false;
-  const entries: OfflineDownloadEntry[] = [];
-
-  for (const [trackId, entry] of Object.entries(index)) {
-    const file = new File(entry.localUri);
-    if (file.exists) {
-      entries.push(entry);
-    } else {
-      delete index[trackId];
-      dirty = true;
+  return withOfflineIndexLock(async () => {
+    const index = await readOfflineIndex();
+    if (Platform.OS === 'web') {
+      return Object.values(index).sort((a, b) => b.downloadedAt - a.downloadedAt);
     }
-  }
 
-  if (dirty) {
-    await writeOfflineIndex(index);
-  }
+    let dirty = false;
+    const entries: OfflineDownloadEntry[] = [];
 
-  entries.sort((a, b) => b.downloadedAt - a.downloadedAt);
-  return entries;
+    for (const [trackId, entry] of Object.entries(index)) {
+      const file = new File(entry.localUri);
+      if (file.exists) {
+        entries.push(entry);
+      } else {
+        delete index[trackId];
+        dirty = true;
+      }
+    }
+
+    if (dirty) {
+      await writeOfflineIndex(index);
+    }
+
+    entries.sort((a, b) => b.downloadedAt - a.downloadedAt);
+    return entries;
+  });
 }
 
 /**
@@ -574,26 +651,45 @@ export async function exportOfflineTrackToSaf(trackId: string): Promise<ExportTr
     };
   }
 
-  const index = await readOfflineIndex();
-  const entry = index[trackId];
-  if (!entry) {
-    return {
-      exported: false,
-      method: 'unavailable',
-      reason: 'Track is not downloaded offline.',
-    };
+  const entryResult = await withOfflineIndexLock<
+    { ok: true; entry: OfflineDownloadEntry } | { ok: false; result: ExportTrackResult }
+  >(async () => {
+    const index = await readOfflineIndex();
+    const entry = index[trackId];
+    if (!entry) {
+      return {
+        ok: false,
+        result: {
+          exported: false,
+          method: 'unavailable',
+          reason: 'Track is not downloaded offline.',
+        },
+      };
+    }
+
+    const sourceFile = new File(entry.localUri);
+    if (!sourceFile.exists) {
+      delete index[trackId];
+      await writeOfflineIndex(index);
+      return {
+        ok: false,
+        result: {
+          exported: false,
+          method: 'unavailable',
+          reason: 'Offline audio file is missing on disk.',
+        },
+      };
+    }
+
+    return { ok: true, entry };
+  });
+
+  if (!entryResult.ok) {
+    return entryResult.result;
   }
 
+  const { entry } = entryResult;
   const sourceFile = new File(entry.localUri);
-  if (!sourceFile.exists) {
-    delete index[trackId];
-    await writeOfflineIndex(index);
-    return {
-      exported: false,
-      method: 'unavailable',
-      reason: 'Offline audio file is missing on disk.',
-    };
-  }
 
   const extension = inferAudioExtension(entry.fileName, entry.mimeType);
   const mimeType = inferMimeTypeFromExtension(entry.fileName, entry.mimeType);

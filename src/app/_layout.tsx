@@ -93,6 +93,9 @@ function ShortyShell() {
         case 'aod':
           router.navigate('/(tabs)');
           break;
+        case 'recognize':
+          router.navigate('/(tabs)/search');
+          break;
         default:
           break;
       }
@@ -191,7 +194,7 @@ export default function RootLayout() {
     };
   }, []);
 
-  const isAppReady = timedOut || ((fontsLoaded || Boolean(fontError)) && dbReady);
+  const isAppReady = dbReady && (timedOut || fontsLoaded || Boolean(fontError));
 
   useEffect(() => {
     if (isAppReady && !splashHiddenRef.current) {

@@ -259,6 +259,7 @@ export function TrackActionsSheet() {
         qobuzAppSecret: audioLab.qobuzAppSecret,
         qobuzAuthToken: audioLab.qobuzAuthToken,
         addonUrls: audioLab.addonUrls,
+        bypassCache: true,
       });
       if (!stream?.url) {
         throw new Error('No stream available');

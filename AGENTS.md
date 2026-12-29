@@ -33,13 +33,47 @@ Run lint and typecheck before declaring any task done.
 
 - Use `<baseApkVersion>.<otaRevision>` (e.g. `0.1.5.1`, `0.1.5.2`, ...) managed in `src/constants/version.ts` (`OTA_REVISION`).
 - **Never** bump `app.json` `"version"` for JS/asset OTA updates — `runtimeVersion` uses `policy: "appVersion"`, so changing `app.json` version breaks OTA delivery to installed APKs.
-- On every OTA update: increment `OTA_REVISION` in `src/constants/version.ts` and include the new `v0.1.5.x` label in the EAS update message.
+- On every OTA update: increment `OTA_REVISION` in `src/constants/version.ts`, include the new `v0.1.5.x` label in the EAS update message, and set `EAS_SKIP_AUTO_FINGERPRINT=1` (safe since `runtimeVersion` uses `policy: "appVersion"`).
 - On every new native APK build (when `app.json` version is bumped): reset `OTA_REVISION = 0`.
 
 ## Building with EAS
 
 Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
 Docs: https://docs.expo.dev/eas/index.md
+
+## Publishing a New APK (`Backend/` — `https://api.sevennova.in`)
+
+`Backend/` is a **zero-database APK release & download server** (`shorty-releases`, `data/releases.json` + S3 bucket strictly inside `api/releases/`). See `Backend/AGENT.md` for full API details.
+
+Whenever a new native APK build is produced:
+1. Bump `app.json` `"version"` and `"android.versionCode"`, and reset `OTA_REVISION = 0` in `src/constants/version.ts`.
+2. Build & download the `.apk` (only when the user explicitly asks to build).
+3. Request a presigned S3 upload URL (`x-admin-key` header, `15 min` expiry, max `300 MB`, strictly under `api/releases/`):
+   ```bash
+   curl -s -X POST https://api.sevennova.in/v1/admin/releases/upload-url \
+     -H "x-admin-key: $ADMIN_API_KEY" \
+     -H "Content-Type: application/json" \
+     -d '{"version":"<ver>","channel":"<stable|preview>","fileName":"shorty-<ver>.apk","sizeBytes":<bytes>}'
+   ```
+4. Upload the `.apk` directly to S3 via the returned `uploadUrl` (zero VPS disk/bandwidth load):
+   ```bash
+   curl -X PUT "$UPLOAD_URL" \
+     -H "Content-Type: application/vnd.android.package-archive" \
+     --upload-file ./shorty-<ver>.apk
+   ```
+5. Publish release metadata to `data/releases.json`:
+   ```bash
+   curl -s -X POST https://api.sevennova.in/v1/admin/releases \
+     -H "x-admin-key: $ADMIN_API_KEY" \
+     -H "Content-Type: application/json" \
+     -d '{"version":"<ver>","versionCode":<code>,"channel":"<stable|preview>","minVersion":"<min>","forceUpdate":false,"title":"Shorty <ver>","notes":"<changelog>","s3Key":"<s3Key from step 3>","sizeBytes":<bytes>}'
+   ```
+6. Verify `GET https://api.sevennova.in/v1/releases/latest?channel=<stable|preview>` returns the new version and `downloadUrl` redirects (`302`) to S3 while incrementing `downloads`.
+- Never store APKs outside `api/releases/` in S3, and never commit `Backend/.env` or `Backend/data/`.
+
+**Planned (not implemented in `src/` yet):** Add a lightweight in-app APK update checker + modal (plus a "Check for Updates" button in Settings):
+- On app open (throttled to every 6–12h) or manual tap, call `GET https://api.sevennova.in/v1/releases/latest?channel=<stable|preview>` (uses `ETag`/`304`).
+- Compare `server.versionCode` against installed `android.versionCode`; if newer, show version, APK size, and `notes`, with a "Download Update" button opening `downloadUrl` (`302` to S3, increments counter). Hide "Later" if `forceUpdate: true` or installed version `< minVersion`.
 
 ## Rules
 

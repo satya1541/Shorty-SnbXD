@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Sharing from 'expo-sharing';
 import { Check, Copy, Music2, Palette, Share2, X } from 'lucide-react-native';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Platform,
@@ -143,25 +143,38 @@ export function LyricStoryCardModal({ visible, onClose }: LyricStoryCardModalPro
     });
   }, [currentLyrics?.lines]);
 
+  const positionSecRef = useRef(positionSec);
+  const selectableLinesRef = useRef(selectableLines);
+  const lyricsSyncedRef = useRef(currentLyrics?.synced);
+  const lyricsOffsetMsRef = useRef(currentLyrics?.offsetMs ?? 0);
+
+  useEffect(() => {
+    positionSecRef.current = positionSec;
+    selectableLinesRef.current = selectableLines;
+    lyricsSyncedRef.current = currentLyrics?.synced;
+    lyricsOffsetMsRef.current = currentLyrics?.offsetMs ?? 0;
+  }, [positionSec, selectableLines, currentLyrics?.synced, currentLyrics?.offsetMs]);
+
   // Seed default selected lines around current playback position when opened
   useEffect(() => {
     if (!visible) return;
     setCopied(false);
-    if (selectableLines.length === 0) {
+    const lines = selectableLinesRef.current;
+    if (lines.length === 0) {
       setSelectedIndices([]);
       return;
     }
-    const ms = positionSec * 1000 + (currentLyrics?.offsetMs ?? 0);
+    const ms = positionSecRef.current * 1000 + lyricsOffsetMsRef.current;
     let activeIdx = 0;
-    if (currentLyrics?.synced) {
-      for (let i = 0; i < selectableLines.length; i += 1) {
-        if (ms >= selectableLines[i].timeMs) activeIdx = i;
+    if (lyricsSyncedRef.current) {
+      for (let i = 0; i < lines.length; i += 1) {
+        if (ms >= lines[i].timeMs) activeIdx = i;
         else break;
       }
     }
-    const nextIdx = Math.min(selectableLines.length - 1, activeIdx + 1);
+    const nextIdx = Math.min(lines.length - 1, activeIdx + 1);
     setSelectedIndices(activeIdx === nextIdx ? [activeIdx] : [activeIdx, nextIdx]);
-  }, [visible, selectableLines, currentLyrics?.synced, currentLyrics?.offsetMs, positionSec]);
+  }, [visible, currentLyrics?.trackId]);
 
   const activePreset = presets[styleIndex % presets.length];
 

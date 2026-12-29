@@ -1,3 +1,5 @@
+import { getConnInfo } from '@hono/node-server/conninfo';
+import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 
 interface Bucket {
@@ -6,13 +8,41 @@ interface Bucket {
 }
 
 const MAX_TRACKED_KEYS = 5_000;
+const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const TRUSTED_PROXY_IPS = new Set(
+  (process.env.TRUSTED_PROXY_IPS ?? '')
+    .split(',')
+    .map((ip) => ip.trim())
+    .filter(Boolean)
+);
 
-function getClientIp(c: { req: { header: (name: string) => string | undefined } }): string {
-  const forwarded = c.req.header('x-forwarded-for');
-  if (forwarded) {
-    return forwarded.split(',')[0]?.trim() || 'unknown';
+function isTrustedProxy(remoteAddress: string): boolean {
+  return LOOPBACK_IPS.has(remoteAddress) || TRUSTED_PROXY_IPS.has(remoteAddress);
+}
+
+function getClientIp(c: Context): string {
+  let remoteAddress: string | undefined;
+  try {
+    remoteAddress = getConnInfo(c).remote.address?.trim();
+  } catch {
+    remoteAddress = undefined;
   }
-  return c.req.header('x-real-ip')?.trim() || 'unknown';
+
+  if (remoteAddress && isTrustedProxy(remoteAddress)) {
+    const forwarded = c.req.header('x-forwarded-for');
+    if (forwarded) {
+      const hops = forwarded
+        .split(',')
+        .map((ip) => ip.trim())
+        .filter(Boolean);
+      const rightmost = hops[hops.length - 1];
+      if (rightmost) return rightmost;
+    }
+    const realIp = c.req.header('x-real-ip')?.trim();
+    if (realIp) return realIp;
+  }
+
+  return remoteAddress || 'unknown';
 }
 
 /**

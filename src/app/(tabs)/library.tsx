@@ -857,8 +857,18 @@ export default function LibraryScreen() {
                 </Text>
                 <YumaPressable
                   onPress={() => {
-                    if (liked.length > 0) void playQueueList(liked, 0, 'Liked Songs');
+                    const topArtist = artists[0];
+                    if (!topArtist) return;
+                    router.push({
+                      pathname: '/artist/[id]',
+                      params: {
+                        id: topArtist.id,
+                        name: topArtist.name,
+                        source: topArtist.source ?? 'youtube',
+                      },
+                    });
                   }}
+                  disabled={!artists[0]}
                   style={[styles.summaryPlayPill, { backgroundColor: palette.primary }]}
                 >
                   <Play size={12} color={palette.onPrimary} fill={palette.onPrimary} />

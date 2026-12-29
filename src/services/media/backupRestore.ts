@@ -48,6 +48,8 @@ export const BACKUP_FILE_EXTENSION = '.shorty-backup.json';
 const APPEARANCE_STORAGE_KEY = '@shorty_appearance_v1';
 const YOUTUBE_VISITOR_DATA_KEY = '@shorty_youtube_visitor_data_v1';
 const YOUTUBE_DATA_SYNC_ID_KEY = '@shorty_youtube_data_sync_id_v1';
+const ACTIVE_ACCOUNT_ID_KEY = '@shorty_active_account_id_v1';
+const GUEST_MODE_KEY = '@shorty_guest_mode_v1';
 
 export type BackupCategory = 'library' | 'settings' | 'account';
 
@@ -88,6 +90,7 @@ export const ACCOUNT_SECRET_KEYS = [
   'scrobbleConfig',
   'aiApiKey',
   'aiConfig',
+  'qobuzAppSecret',
   'qobuzAuthToken',
   'discordToken',
   'proxyUsername',
@@ -105,6 +108,7 @@ export const ACCOUNT_SECRET_KEYS = [
   SECURE_KEYS.libreFmSessionKey,
   SECURE_KEYS.listenBrainzToken,
   SECURE_KEYS.aiApiKey,
+  SECURE_KEYS.qobuzAppSecret,
   SECURE_KEYS.qobuzAuthToken,
   STORAGE_KEYS.savedAccounts,
   STORAGE_KEYS.scrobbleConfig,
@@ -133,18 +137,20 @@ export interface BackupLibraryData {
 export interface BackupSettingsData {
   appearance?: AppearanceSettings;
   playback?: PlaybackSettings;
-  audioLab?: Omit<AudioLabSettings, 'qobuzAuthToken'>;
+  audioLab?: Omit<AudioLabSettings, 'qobuzAuthToken' | 'qobuzAppSecret'>;
   speedDialPins?: SpeedDialPin[];
 }
 
 export interface BackupAccountData {
   savedAccounts?: SavedAccount[];
+  activeAccountId?: string | null;
   youtubeCookie?: string;
   visitorData?: string | null;
   dataSyncId?: string | null;
   poToken?: string | null;
   scrobbleConfig?: ScrobbleConfig;
   aiConfig?: AiConfig;
+  qobuzAppSecret?: string;
   qobuzAuthToken?: string;
 }
 
@@ -431,7 +437,10 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
       ? (parsed.settings.playback as unknown as PlaybackSettings)
       : undefined;
     const audioLab = isRecord(parsed.settings.audioLab)
-      ? (stripSecretKeys(parsed.settings.audioLab) as Omit<AudioLabSettings, 'qobuzAuthToken'>)
+      ? (stripSecretKeys(parsed.settings.audioLab) as Omit<
+          AudioLabSettings,
+          'qobuzAuthToken' | 'qobuzAppSecret'
+        >)
       : undefined;
     const speedDialPins = Array.isArray(parsed.settings.speedDialPins)
       ? parsed.settings.speedDialPins.filter(isValidSpeedDialPin)
@@ -456,6 +465,11 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
     const savedAccounts = Array.isArray(parsed.account.savedAccounts)
       ? parsed.account.savedAccounts.filter(isValidSavedAccount)
       : undefined;
+    const activeAccountId =
+      typeof parsed.account.activeAccountId === 'string' ||
+      parsed.account.activeAccountId === null
+        ? parsed.account.activeAccountId
+        : undefined;
     const youtubeCookie =
       typeof parsed.account.youtubeCookie === 'string' ? parsed.account.youtubeCookie : undefined;
     const visitorData =
@@ -476,6 +490,10 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
     const aiConfig = isRecord(parsed.account.aiConfig)
       ? (parsed.account.aiConfig as unknown as AiConfig)
       : undefined;
+    const qobuzAppSecret =
+      typeof parsed.account.qobuzAppSecret === 'string'
+        ? parsed.account.qobuzAppSecret
+        : undefined;
     const qobuzAuthToken =
       typeof parsed.account.qobuzAuthToken === 'string'
         ? parsed.account.qobuzAuthToken
@@ -483,12 +501,14 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
 
     account = {
       ...(savedAccounts ? { savedAccounts } : {}),
+      ...(activeAccountId !== undefined ? { activeAccountId } : {}),
       ...(youtubeCookie !== undefined ? { youtubeCookie } : {}),
       ...(visitorData !== undefined ? { visitorData } : {}),
       ...(dataSyncId !== undefined ? { dataSyncId } : {}),
       ...(poToken !== undefined ? { poToken } : {}),
       ...(scrobbleConfig ? { scrobbleConfig } : {}),
       ...(aiConfig ? { aiConfig } : {}),
+      ...(qobuzAppSecret !== undefined ? { qobuzAppSecret } : {}),
       ...(qobuzAuthToken !== undefined ? { qobuzAuthToken } : {}),
     };
 
@@ -595,10 +615,10 @@ export async function createBackupPayload(
       getSpeedDialPins(),
     ]);
 
-    // Strictly separate account secrets (e.g. qobuzAuthToken) from non-secret settings.
+    // Strictly separate account secrets (e.g. qobuzAuthToken, qobuzAppSecret) from non-secret settings.
     const audioLab = stripSecretKeys(
       fullAudioLab as unknown as Record<string, unknown>
-    ) as Omit<AudioLabSettings, 'qobuzAuthToken'>;
+    ) as Omit<AudioLabSettings, 'qobuzAuthToken' | 'qobuzAppSecret'>;
 
     payload.settings = {
       ...(rawAppearance ? { appearance: rawAppearance } : {}),
@@ -611,33 +631,39 @@ export async function createBackupPayload(
   if (selected.includes('account')) {
     const [
       savedAccounts,
+      storedActiveAccountId,
       youtubeCookie,
       poToken,
       storedVisitorData,
       storedDataSyncId,
       scrobbleConfig,
       aiConfig,
+      qobuzAppSecret,
       qobuzAuthToken,
     ] = await Promise.all([
       getSavedAccounts(),
+      SafeStorage.getItem(ACTIVE_ACCOUNT_ID_KEY),
       getYouTubeCookie(),
       getYouTubePoToken(),
       SafeStorage.getItem(YOUTUBE_VISITOR_DATA_KEY),
       SafeStorage.getItem(YOUTUBE_DATA_SYNC_ID_KEY),
       getScrobbleConfig(),
       getAiConfig(),
+      SecureVault.getItem(SECURE_KEYS.qobuzAppSecret),
       SecureVault.getItem(SECURE_KEYS.qobuzAuthToken),
     ]);
     const innerTubeAuth = getInnerTubeAuth();
 
     payload.account = {
       savedAccounts,
+      activeAccountId: storedActiveAccountId ?? null,
       youtubeCookie,
       visitorData: innerTubeAuth.visitorData ?? storedVisitorData ?? null,
       dataSyncId: innerTubeAuth.dataSyncId ?? storedDataSyncId ?? null,
       poToken: poToken || null,
       scrobbleConfig,
       aiConfig,
+      qobuzAppSecret: qobuzAppSecret ?? '',
       qobuzAuthToken: qobuzAuthToken ?? '',
     };
   }
@@ -869,6 +895,7 @@ export async function restoreBackup(
         ...existingPublicAudioLab,
         ...sanitizedAudioLab,
         qobuzAuthToken: '',
+        qobuzAppSecret: '',
       });
       restoredSettings = true;
     }
@@ -891,12 +918,14 @@ export async function restoreBackup(
   if (selected.includes('account') && payload.account) {
     const {
       savedAccounts,
+      activeAccountId,
       youtubeCookie,
       visitorData,
       dataSyncId,
       poToken,
       scrobbleConfig,
       aiConfig,
+      qobuzAppSecret,
       qobuzAuthToken,
     } = payload.account;
 
@@ -912,6 +941,26 @@ export async function restoreBackup(
       }
       await setSavedAccounts(Array.from(accountMap.values()));
       restoredAccount = true;
+    }
+
+    const resolvedActiveAccountId =
+      typeof activeAccountId === 'string' && activeAccountId.trim().length > 0
+        ? activeAccountId.trim()
+        : Array.isArray(savedAccounts)
+          ? savedAccounts.find(
+              (acc) =>
+                isValidSavedAccount(acc) &&
+                typeof acc.innerTubeCookie === 'string' &&
+                acc.innerTubeCookie.trim().length > 0
+            )?.id ?? null
+          : null;
+
+    if (resolvedActiveAccountId) {
+      await SafeStorage.setItem(ACTIVE_ACCOUNT_ID_KEY, resolvedActiveAccountId);
+      await SafeStorage.setItem(GUEST_MODE_KEY, 'false');
+      restoredAccount = true;
+    } else if (typeof youtubeCookie === 'string' && youtubeCookie.trim().length > 0) {
+      await SafeStorage.setItem(GUEST_MODE_KEY, 'false');
     }
 
     if (typeof youtubeCookie === 'string' && youtubeCookie.trim().length > 0) {
@@ -952,6 +1001,11 @@ export async function restoreBackup(
         ...currentAi,
         ...aiConfig,
       });
+      restoredAccount = true;
+    }
+
+    if (typeof qobuzAppSecret === 'string' && qobuzAppSecret.trim().length > 0) {
+      await SecureVault.setItem(SECURE_KEYS.qobuzAppSecret, qobuzAppSecret);
       restoredAccount = true;
     }
 

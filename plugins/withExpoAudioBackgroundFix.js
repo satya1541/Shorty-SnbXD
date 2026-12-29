@@ -243,6 +243,7 @@ internal class MetadataInjectingPlayer(
     }
 
     injectedMetadata = metadata
+    injectedDurationMs = C.TIME_UNSET
     refreshMetadataAndTimeline()
   }
 
@@ -1066,7 +1067,7 @@ import java.net.URL`,
         next,
         `  override fun onDestroy() {`,
         `  override fun onTaskRemoved(rootIntent: Intent?) {
-    if (currentPlayable?.player?.isPlaying == true) {
+    if (currentPlayable != null && (currentPlayable?.player?.playWhenReady == true || currentMetadata != null)) {
       return
     }
     super.onTaskRemoved(rootIntent)
@@ -1074,6 +1075,49 @@ import java.net.URL`,
 
   override fun onDestroy() {`,
         'AudioControlsService.kt onTaskRemoved'
+      );
+    } else if (next.includes('if (currentPlayable?.player?.isPlaying == true) {')) {
+      next = replaceOnce(
+        next,
+        `  override fun onTaskRemoved(rootIntent: Intent?) {
+    if (currentPlayable?.player?.isPlaying == true) {
+      return
+    }
+    super.onTaskRemoved(rootIntent)
+  }`,
+        `  override fun onTaskRemoved(rootIntent: Intent?) {
+    if (currentPlayable != null && (currentPlayable?.player?.playWhenReady == true || currentMetadata != null)) {
+      return
+    }
+    super.onTaskRemoved(rootIntent)
+  }`,
+        'AudioControlsService.kt onTaskRemoved upgrade'
+      );
+    }
+
+    // Android 12–16: promote notification action PendingIntents via getForegroundService
+    if (!next.includes('PendingIntent.getForegroundService(')) {
+      next = replaceOnce(
+        next,
+        `  private fun buildActionPendingIntent(action: String): PendingIntent {
+    val intent = Intent(this, AudioControlsService::class.java).setAction(action)
+    return PendingIntent.getService(
+      this,
+      action.hashCode(),
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+  }`,
+        `  private fun buildActionPendingIntent(action: String): PendingIntent {
+    val intent = Intent(this, AudioControlsService::class.java).setAction(action)
+    val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      PendingIntent.getForegroundService(this, action.hashCode(), intent, flags)
+    } else {
+      PendingIntent.getService(this, action.hashCode(), intent, flags)
+    }
+  }`,
+        'AudioControlsService.kt buildActionPendingIntent getForegroundService'
       );
     }
 

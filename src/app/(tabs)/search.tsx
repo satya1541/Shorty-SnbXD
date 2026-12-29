@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowUpLeft,
   Clock,
@@ -478,6 +478,7 @@ export default function SearchScreen() {
   );
 
   const handleClear = useCallback(() => {
+    lastRouteQueryRef.current = '';
     setQuery('');
     setSubmittedQuery('');
     setSuggestions([]);
@@ -509,11 +510,26 @@ export default function SearchScreen() {
   const handleMoodPress = useCallback(
     (mood: InnerTubeMoodGenreItem) => {
       haptics.click();
-      setQuery(mood.title);
-      void executeSearch(`${mood.title} music`, engine, 'all');
+      const q = `${mood.title} music`;
+      setQuery(q);
+      setSuggestions([]);
+      void executeSearch(q, engine, 'all');
     },
     [engine, executeSearch, haptics]
   );
+
+  // Consume incoming `?q=` route param (e.g. from Explore Moods & Genres tiles).
+  const { q: routeQuery } = useLocalSearchParams<{ q?: string }>();
+  const lastRouteQueryRef = useRef<string>('');
+  useEffect(() => {
+    const incoming = typeof routeQuery === 'string' ? routeQuery.trim() : '';
+    if (!incoming || incoming === lastRouteQueryRef.current) return;
+    lastRouteQueryRef.current = incoming;
+    const q = `${incoming} music`;
+    setQuery(q);
+    setSuggestions([]);
+    void executeSearch(q, engine, 'all');
+  }, [engine, executeSearch, routeQuery]);
 
   const sugArtistKeyExtractor = useCallback((item: ArtistRef) => `sug_ar_${item.id}`, []);
   const renderSugArtistItem = useCallback(

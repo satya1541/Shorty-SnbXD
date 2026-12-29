@@ -142,7 +142,7 @@ export function parseLrc(raw: string): ParsedLyrics {
     singleTagRe.lastIndex = 0;
     let tMatch: RegExpExecArray | null;
     while ((tMatch = singleTagRe.exec(tagBlock)) !== null) {
-      timestamps.push(parseTimestampMs(tMatch[1].replace(':', ':')));
+      timestamps.push(parseTimestampMs(tMatch[1].replace(/^(\d{1,3}:\d{2}):(\d{1,3})$/, '$1.$2')));
     }
     if (timestamps.length === 0) continue;
 
@@ -152,7 +152,7 @@ export function parseLrc(raw: string): ParsedLyrics {
       wordTagRe.lastIndex = 0;
       let wMatch: RegExpExecArray | null;
       while ((wMatch = wordTagRe.exec(body)) !== null) {
-        const startMs = parseTimestampMs(wMatch[1]);
+        const startMs = parseTimestampMs(wMatch[1].replace(/^(\d{1,3}:\d{2}):(\d{1,3})$/, '$1.$2'));
         const wordText = decodeHtmlEntities(wMatch[2]).trim();
         if (!wordText) continue;
         if (words.length > 0) {

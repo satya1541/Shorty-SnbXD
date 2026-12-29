@@ -9,7 +9,7 @@ import type {
   Track,
 } from '@/types/music';
 
-import { getDb, initDatabase } from './client';
+import { getDb, initDatabase, withWriteLock } from './client';
 import {
   rowToAlbum,
   rowToArtistRef,
@@ -103,7 +103,7 @@ function notifyBlockedListeners(): void {
   }
 }
 
-async function refreshBlockedCache(db?: SQLiteDatabase): Promise<void> {
+export async function refreshBlockedCache(db?: SQLiteDatabase): Promise<void> {
   const conn = await ensureDb(db);
   const rows = await conn.getAllAsync<{ id: string; name: string }>(
     'SELECT id, name FROM artist WHERE blocked_at IS NOT NULL'
@@ -139,7 +139,11 @@ export function isTrackBlockedBySets(
  * Upserts a song row while preserving user state flags (`liked`, `disliked`,
  * `in_library`, `liked_at`, `total_play_time_ms`) when omitted by caller.
  */
-export async function upsertSong(track: Track, db?: SQLiteDatabase): Promise<void> {
+export async function upsertSong(
+  track: Track,
+  db?: SQLiteDatabase,
+  preserveUserFlags: boolean = false
+): Promise<void> {
   const conn = await ensureDb(db);
   const displayArtist = buildDisplayArtist(track);
   const artistsJson = serializeArtists(track.artists, displayArtist);
@@ -195,10 +199,10 @@ export async function upsertSong(track: Track, db?: SQLiteDatabase): Promise<voi
       track.inLibrary ? 1 : 0,
       track.likedAt ?? null,
       Math.max(0, Math.round(track.totalPlayTimeMs ?? 0)),
-      track.liked !== undefined ? 1 : 0,
-      track.disliked !== undefined ? 1 : 0,
-      track.inLibrary !== undefined ? 1 : 0,
-      track.likedAt !== undefined ? 1 : 0,
+      !preserveUserFlags && track.liked !== undefined ? 1 : 0,
+      !preserveUserFlags && track.disliked !== undefined ? 1 : 0,
+      !preserveUserFlags && track.inLibrary !== undefined ? 1 : 0,
+      !preserveUserFlags && track.likedAt !== undefined ? 1 : 0,
     ]
   );
 
@@ -242,11 +246,13 @@ export async function upsertSong(track: Track, db?: SQLiteDatabase): Promise<voi
 export async function upsertSongs(tracks: Track[], db?: SQLiteDatabase): Promise<void> {
   if (tracks.length === 0) return;
   const conn = await ensureDb(db);
-  await conn.withTransactionAsync(async () => {
-    for (const track of tracks) {
-      await upsertSong(track, conn);
-    }
-  });
+  await withWriteLock(() =>
+    conn.withTransactionAsync(async () => {
+      for (const track of tracks) {
+        await upsertSong(track, conn);
+      }
+    })
+  );
 }
 
 export async function getSongById(id: string, db?: SQLiteDatabase): Promise<Track | null> {
@@ -270,7 +276,7 @@ export async function getSongsByIds(ids: string[], db?: SQLiteDatabase): Promise
 export async function toggleLike(songOrId: Track | string, db?: SQLiteDatabase): Promise<boolean> {
   const conn = await ensureDb(db);
   if (typeof songOrId !== 'string') {
-    await upsertSong(songOrId, conn);
+    await upsertSong(songOrId, conn, true);
   }
   const id = typeof songOrId === 'string' ? songOrId : songOrId.id;
   const row = await conn.getFirstAsync<{ liked: number }>(
@@ -293,7 +299,7 @@ export async function toggleLike(songOrId: Track | string, db?: SQLiteDatabase):
 export async function toggleDislike(songOrId: Track | string, db?: SQLiteDatabase): Promise<boolean> {
   const conn = await ensureDb(db);
   if (typeof songOrId !== 'string') {
-    await upsertSong(songOrId, conn);
+    await upsertSong(songOrId, conn, true);
   }
   const id = typeof songOrId === 'string' ? songOrId : songOrId.id;
   const row = await conn.getFirstAsync<{ disliked: number }>(
@@ -320,7 +326,7 @@ export async function setInLibrary(
 ): Promise<void> {
   const conn = await ensureDb(db);
   if (typeof songOrId !== 'string') {
-    await upsertSong(songOrId, conn);
+    await upsertSong(songOrId, conn, true);
   }
   const id = typeof songOrId === 'string' ? songOrId : songOrId.id;
   await conn.runAsync('UPDATE song SET in_library = ? WHERE id = ?', [inLibrary ? 1 : 0, id]);
@@ -342,34 +348,36 @@ export async function recordPlayEvent(
   if (safePlayTime <= 0) return;
 
   const conn = await ensureDb(db);
-  await conn.withTransactionAsync(async () => {
-    await upsertSong(song, conn);
-    const latest = await conn.getFirstAsync<{
-      id: number;
-      song_id: string;
-      timestamp: number;
-    }>('SELECT id, song_id, timestamp FROM event ORDER BY timestamp DESC, id DESC LIMIT 1');
+  await withWriteLock(() =>
+    conn.withTransactionAsync(async () => {
+      await upsertSong(song, conn, true);
+      const latest = await conn.getFirstAsync<{
+        id: number;
+        song_id: string;
+        timestamp: number;
+      }>('SELECT id, song_id, timestamp FROM event ORDER BY timestamp DESC, id DESC LIMIT 1');
 
-    if (
-      latest &&
-      latest.song_id === song.id &&
-      Math.abs(timestampMs - latest.timestamp) <= 5 * 60_000
-    ) {
+      if (
+        latest &&
+        latest.song_id === song.id &&
+        Math.abs(timestampMs - latest.timestamp) <= 5 * 60_000
+      ) {
+        await conn.runAsync(
+          'UPDATE event SET play_time_ms = play_time_ms + ?, timestamp = ? WHERE id = ?',
+          [safePlayTime, Math.max(latest.timestamp, timestampMs), latest.id]
+        );
+      } else {
+        await conn.runAsync(
+          'INSERT INTO event (song_id, timestamp, play_time_ms) VALUES (?, ?, ?)',
+          [song.id, timestampMs, safePlayTime]
+        );
+      }
       await conn.runAsync(
-        'UPDATE event SET play_time_ms = play_time_ms + ?, timestamp = ? WHERE id = ?',
-        [safePlayTime, Math.max(latest.timestamp, timestampMs), latest.id]
+        'UPDATE song SET total_play_time_ms = total_play_time_ms + ? WHERE id = ?',
+        [safePlayTime, song.id]
       );
-    } else {
-      await conn.runAsync(
-        'INSERT INTO event (song_id, timestamp, play_time_ms) VALUES (?, ?, ?)',
-        [song.id, timestampMs, safePlayTime]
-      );
-    }
-    await conn.runAsync(
-      'UPDATE song SET total_play_time_ms = total_play_time_ms + ? WHERE id = ?',
-      [safePlayTime, song.id]
-    );
-  });
+    })
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -502,10 +510,12 @@ export async function renamePlaylist(
 
 export async function deletePlaylist(playlistId: string, db?: SQLiteDatabase): Promise<void> {
   const conn = await ensureDb(db);
-  await conn.withTransactionAsync(async () => {
-    await conn.runAsync('DELETE FROM playlist_song_map WHERE playlist_id = ?', [playlistId]);
-    await conn.runAsync('DELETE FROM playlist WHERE id = ?', [playlistId]);
-  });
+  await withWriteLock(() =>
+    conn.withTransactionAsync(async () => {
+      await conn.runAsync('DELETE FROM playlist_song_map WHERE playlist_id = ?', [playlistId]);
+      await conn.runAsync('DELETE FROM playlist WHERE id = ?', [playlistId]);
+    })
+  );
 }
 
 export async function addSongsToPlaylist(
@@ -515,32 +525,34 @@ export async function addSongsToPlaylist(
 ): Promise<void> {
   if (songs.length === 0) return;
   const conn = await ensureDb(db);
-  await conn.withTransactionAsync(async () => {
-    const maxRow = await conn.getFirstAsync<{ maxPos: number | null }>(
-      'SELECT MAX(position) AS maxPos FROM playlist_song_map WHERE playlist_id = ?',
-      [playlistId]
-    );
-    let position = (maxRow?.maxPos ?? -1) + 1;
-
-    for (const song of songs) {
-      await upsertSong(song, conn);
-      await conn.runAsync(
-        `INSERT OR IGNORE INTO playlist_song_map (playlist_id, song_id, position)
-         VALUES (?, ?, ?)`,
-        [playlistId, song.id, position]
+  await withWriteLock(() =>
+    conn.withTransactionAsync(async () => {
+      const maxRow = await conn.getFirstAsync<{ maxPos: number | null }>(
+        'SELECT MAX(position) AS maxPos FROM playlist_song_map WHERE playlist_id = ?',
+        [playlistId]
       );
-      position += 1;
-    }
+      let position = (maxRow?.maxPos ?? -1) + 1;
 
-    const firstThumb = songs.find((s) => s.thumbnailUrl)?.thumbnailUrl ?? null;
-    await conn.runAsync(
-      `UPDATE playlist
-       SET updated_at = ?,
-           thumbnail_url = COALESCE(thumbnail_url, ?)
-       WHERE id = ?`,
-      [Date.now(), firstThumb, playlistId]
-    );
-  });
+      for (const song of songs) {
+        await upsertSong(song, conn);
+        await conn.runAsync(
+          `INSERT OR IGNORE INTO playlist_song_map (playlist_id, song_id, position)
+           VALUES (?, ?, ?)`,
+          [playlistId, song.id, position]
+        );
+        position += 1;
+      }
+
+      const firstThumb = songs.find((s) => s.thumbnailUrl)?.thumbnailUrl ?? null;
+      await conn.runAsync(
+        `UPDATE playlist
+         SET updated_at = ?,
+             thumbnail_url = COALESCE(thumbnail_url, ?)
+         WHERE id = ?`,
+        [Date.now(), firstThumb, playlistId]
+      );
+    })
+  );
 }
 
 export async function removeSongFromPlaylist(
@@ -549,16 +561,18 @@ export async function removeSongFromPlaylist(
   db?: SQLiteDatabase
 ): Promise<void> {
   const conn = await ensureDb(db);
-  await conn.withTransactionAsync(async () => {
-    await conn.runAsync('DELETE FROM playlist_song_map WHERE playlist_id = ? AND song_id = ?', [
-      playlistId,
-      songId,
-    ]);
-    await conn.runAsync('UPDATE playlist SET updated_at = ? WHERE id = ?', [
-      Date.now(),
-      playlistId,
-    ]);
-  });
+  await withWriteLock(() =>
+    conn.withTransactionAsync(async () => {
+      await conn.runAsync('DELETE FROM playlist_song_map WHERE playlist_id = ? AND song_id = ?', [
+        playlistId,
+        songId,
+      ]);
+      await conn.runAsync('UPDATE playlist SET updated_at = ? WHERE id = ?', [
+        Date.now(),
+        playlistId,
+      ]);
+    })
+  );
 }
 
 export async function reorderPlaylistSongs(
@@ -567,18 +581,20 @@ export async function reorderPlaylistSongs(
   db?: SQLiteDatabase
 ): Promise<void> {
   const conn = await ensureDb(db);
-  await conn.withTransactionAsync(async () => {
-    for (let i = 0; i < orderedSongIds.length; i += 1) {
-      await conn.runAsync(
-        'UPDATE playlist_song_map SET position = ? WHERE playlist_id = ? AND song_id = ?',
-        [i, playlistId, orderedSongIds[i]]
-      );
-    }
-    await conn.runAsync('UPDATE playlist SET updated_at = ? WHERE id = ?', [
-      Date.now(),
-      playlistId,
-    ]);
-  });
+  await withWriteLock(() =>
+    conn.withTransactionAsync(async () => {
+      for (let i = 0; i < orderedSongIds.length; i += 1) {
+        await conn.runAsync(
+          'UPDATE playlist_song_map SET position = ? WHERE playlist_id = ? AND song_id = ?',
+          [i, playlistId, orderedSongIds[i]]
+        );
+      }
+      await conn.runAsync('UPDATE playlist SET updated_at = ? WHERE id = ?', [
+        Date.now(),
+        playlistId,
+      ]);
+    })
+  );
 }
 
 export async function getPlaylists(db?: SQLiteDatabase): Promise<Playlist[]> {
@@ -904,16 +920,18 @@ export async function saveRelatedSongs(
 ): Promise<void> {
   if (tracks.length === 0) return;
   const conn = await ensureDb(db);
-  await conn.withTransactionAsync(async () => {
-    for (const track of tracks) {
-      if (!track.id || track.id === seedId) continue;
-      await upsertSong(track, conn);
-      await conn.runAsync(
-        'INSERT OR IGNORE INTO related_song_map (song_id, related_song_id) VALUES (?, ?)',
-        [seedId, track.id]
-      );
-    }
-  });
+  await withWriteLock(() =>
+    conn.withTransactionAsync(async () => {
+      for (const track of tracks) {
+        if (!track.id || track.id === seedId) continue;
+        await upsertSong(track, conn);
+        await conn.runAsync(
+          'INSERT OR IGNORE INTO related_song_map (song_id, related_song_id) VALUES (?, ?)',
+          [seedId, track.id]
+        );
+      }
+    })
+  );
 }
 
 // ---------------------------------------------------------------------------

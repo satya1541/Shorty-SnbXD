@@ -15,7 +15,7 @@
 
 import type { FlacProviderId, StreamingQuality, StreamResult, Track } from '@/types/music';
 import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
-import { FlacStreamRegistry, getLiveMonochromeSession } from './flac';
+import { FlacStreamRegistry, getLiveMonochromeSession, hydrateMonochromeSession } from './flac';
 import { InnerTube, isInnerTubeCoolingDown } from './innertube';
 import { JioSaavn } from './jiosaavn';
 import {
@@ -78,9 +78,11 @@ function buildCacheKey(
   track: Track,
   quality: StreamingQuality,
   isVideo: boolean,
-  flacMode: boolean
+  flacMode: boolean,
+  preferAac: boolean = false
 ): string {
-  return `${track.source}:${track.id}:${quality}:${isVideo ? 'video' : flacMode ? 'flac' : 'audio'}`;
+  const mode = isVideo ? 'video' : flacMode ? 'flac' : 'audio';
+  return `${track.source}:${track.id}:${quality}:${mode}${preferAac ? ':aac' : ''}`;
 }
 
 function getFromCache(key: string): StreamResult | null {
@@ -116,6 +118,11 @@ function setSaavn320Cache(url: string, available: boolean): void {
     if (oldest !== undefined) saavn320Cache.delete(oldest);
   }
   saavn320Cache.set(url, available);
+}
+
+function isTrueFlac(res: StreamResult | null | undefined): boolean {
+  if (!res) return false;
+  return (res.codec ?? res.mimeType ?? '').toLowerCase().includes('flac');
 }
 
 function scoreQuality(res: StreamResult): number {
@@ -159,7 +166,7 @@ export function getStreamCacheSize(): number {
  */
 export function getCachedStreamForTrack(
   track: Track | null | undefined,
-  opts: Pick<ResolveStreamOptions, 'preferredQuality' | 'isVideo' | 'flacEnabled'> = {}
+  opts: Pick<ResolveStreamOptions, 'preferredQuality' | 'isVideo' | 'flacEnabled' | 'preferAac'> = {}
 ): StreamResult | null {
   if (!track) return null;
   if (track.isLocal && track.localUri) {
@@ -167,8 +174,9 @@ export function getCachedStreamForTrack(
   }
   const quality: StreamingQuality = opts.preferredQuality ?? 'very_high';
   const isVideo = Boolean(opts.isVideo);
+  const preferAac = Boolean(opts.preferAac);
   const flacMode = !isVideo && Boolean(opts.flacEnabled || quality === 'lossless');
-  return getFromCache(buildCacheKey(track, quality, isVideo, flacMode));
+  return getFromCache(buildCacheKey(track, quality, isVideo, flacMode, preferAac));
 }
 
 async function maybeUpgradeSaavnTo320(
@@ -744,6 +752,7 @@ export async function resolveStreamForTrack(
   if (opts.signal?.aborted) return null;
   const quality: StreamingQuality = opts.preferredQuality ?? 'very_high';
   const isVideo = Boolean(opts.isVideo);
+  const preferAac = Boolean(opts.preferAac);
   const flacMode = !isVideo && Boolean(opts.flacEnabled || quality === 'lossless');
 
   // 1. Local URI (0ms)
@@ -773,7 +782,7 @@ export async function resolveStreamForTrack(
   }
 
   // 3. LRU memory cache (0ms)
-  const cacheKey = buildCacheKey(track, quality, isVideo, flacMode);
+  const cacheKey = buildCacheKey(track, quality, isVideo, flacMode, preferAac);
   if (!opts.bypassCache) {
     const cached = getFromCache(cacheKey);
     if (cached) {
@@ -805,6 +814,10 @@ export async function resolveStreamForTrack(
     // 5. Lossless FLAC mode — race FLAC IN PARALLEL with the standard resolver so a slow/401'd
     // FLAC host never blocks playback for 12s before YouTube/JioSaavn even starts.
     if (flacMode) {
+      // Ensure cold-start AsyncStorage hydration finishes before checking session status.
+      if (!getLiveMonochromeSession()) {
+        await hydrateMonochromeSession().catch(() => null);
+      }
       const raceStartedAt = Date.now();
       const flacTimeoutMs = opts.flacTimeoutMs ?? (opts.isPrewarm ? 8_000 : 5_500);
       const registry = new FlacStreamRegistry({
@@ -863,14 +876,14 @@ export async function resolveStreamForTrack(
           void flacPromise.then((res) => {
             flacRes = res;
             flacDone = true;
-            if (res?.url) return finish('flac-win');
-            if (stdDone) finish('std-after-flac-miss');
+            if (isTrueFlac(res) && res?.url) return finish('flac-win');
+            if (stdDone) return finish(res?.url ? 'compare-lossy' : 'std-after-flac-miss');
           });
 
           void standardPromise.then((res) => {
             stdRes = res;
             stdDone = true;
-            if (flacDone) return finish('std-after-flac-miss');
+            if (flacDone) return finish(flacRes?.url ? 'compare-lossy' : 'std-after-flac-miss');
             if (res?.url && !opts.isPrewarm && !graceAfterStd) {
               // If Monochrome session is verified & active, wait up to 3.5s so cold picks
               // catch ~2.9–3.8s FLAC hits; otherwise don't stall behind an unverified host.
@@ -889,13 +902,22 @@ export async function resolveStreamForTrack(
       const flacWaitMs =
         stdElapsedMs !== null ? Math.max(0, totalRaceMs - stdElapsedMs) : 0;
 
-      if (winner.flac?.url) {
+      // Only let a non-FLAC Monochrome stream win if it actually beats standard by quality score.
+      const flacCandidate = winner.flac?.url ? winner.flac : null;
+      const stdCandidate = winner.std?.url ? winner.std : null;
+      const flacBeatsStd =
+        Boolean(flacCandidate) &&
+        (isTrueFlac(flacCandidate) ||
+          !stdCandidate ||
+          scoreQuality(flacCandidate!) >= scoreQuality(stdCandidate));
+
+      if (flacCandidate && flacBeatsStd) {
         stdController.abort();
         if (!opts.isPrewarm) {
           const monoTag =
-            winner.flac.codec === 'aac'
+            flacCandidate.codec === 'aac'
               ? 'monochrome-aac'
-              : winner.flac.codec === 'mp3'
+              : flacCandidate.codec === 'mp3'
                 ? 'monochrome-mp3'
                 : 'flac';
           logPlaybackDebug(
@@ -909,15 +931,15 @@ export async function resolveStreamForTrack(
               flacWaitMs,
               raceReason: winner.raceReason,
               source: 'flac',
-              codec: winner.flac.codec ?? 'flac',
+              codec: flacCandidate.codec ?? 'flac',
             }
           );
         }
-        putInCache(cacheKey, winner.flac);
-        return winner.flac;
+        putInCache(cacheKey, flacCandidate);
+        return flacCandidate;
       }
 
-      const fallback = winner.std?.url ? winner.std : await standardPromise;
+      const fallback = stdCandidate ?? (await standardPromise);
       const finalMs = Date.now() - raceStartedAt;
       if (fallback?.url) {
         if (!opts.isPrewarm) {
@@ -935,7 +957,12 @@ export async function resolveStreamForTrack(
             }
           );
         }
-        putInCache(cacheKey, fallback);
+        // Do not poison the :flac cache for 4h if Monochrome session wasn't active yet.
+        const fallbackCacheKey =
+          winner.raceReason === 'std-no-session'
+            ? buildCacheKey(track, quality, isVideo, false, preferAac)
+            : cacheKey;
+        putInCache(fallbackCacheKey, fallback);
         return fallback;
       }
       if (!opts.isPrewarm) {

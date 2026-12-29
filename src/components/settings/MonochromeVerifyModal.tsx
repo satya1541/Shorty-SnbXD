@@ -235,7 +235,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   webWrap: {
-    height: 120,
+    minHeight: 280,
+    maxHeight: '65%',
     position: 'relative',
   },
   loaderOverlay: {

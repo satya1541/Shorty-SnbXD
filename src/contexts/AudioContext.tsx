@@ -30,6 +30,7 @@ import {
   initDatabase,
   isArtistBlocked,
   recordPlayEvent,
+  refreshBlockedCache,
   saveLyrics,
   subscribeBlockedArtists,
   toggleDislike,
@@ -96,6 +97,7 @@ import type {
   WatchEndpoint,
 } from '@/types/music';
 import {
+  addRemoteMediaActionListener,
   isNativeAvailable,
   updateNowPlayingWidget,
 } from '../../modules/shorty-native';
@@ -539,6 +541,7 @@ export function AudioProvider({ children }: AudioProviderProps) {
   // Listening time & scrobble tracking.
   const activePlayTrackRef = useRef<Track | null>(null);
   const accumulatedPlayMsRef = useRef(0);
+  const scrobbleAccumulatedMsRef = useRef(0);
   const lastTickTimestampRef = useRef<number | null>(null);
   const playStartedEpochSecRef = useRef<number>(0);
   const scrobbledTrackIdRef = useRef<string | null>(null);
@@ -735,7 +738,7 @@ export function AudioProvider({ children }: AudioProviderProps) {
         ? effectiveDurSec * 1000 * (percent / 100)
         : Math.min(240_000, Math.max(30_000, effectiveDurSec * 1000 * (percent / 100)));
 
-    if (accumulatedPlayMsRef.current >= thresholdMs) {
+    if (scrobbleAccumulatedMsRef.current >= thresholdMs) {
       scrobbledTrackIdRef.current = track.id;
       void submitScrobble(
         track,
@@ -960,10 +963,15 @@ export function AudioProvider({ children }: AudioProviderProps) {
 
       // Update lock-screen/notification metadata on the player that will actually own this track
       // (avoid binding the OLD active player when a different slot already preloaded this track).
+      const preloadedStreamForCheck = preloadedStreamRef.current;
+      const isPreloadedFresh =
+        preloadedStreamForCheck !== null &&
+        (!preloadedStreamForCheck.expiresAt ||
+          Date.now() < preloadedStreamForCheck.expiresAt - 30_000);
       const willUsePreloadedSlot =
         preloadedTrackIdRef.current === track.id &&
         preloadedSlotRef.current !== null &&
-        preloadedStreamRef.current !== null &&
+        isPreloadedFresh &&
         startPositionSec <= 0.1;
       if (!willUsePreloadedSlot) {
         const immediatePlayer = getActivePlayer() ?? ensurePrimaryPlayer();
@@ -978,6 +986,7 @@ export function AudioProvider({ children }: AudioProviderProps) {
       }
       activePlayTrackRef.current = track;
       accumulatedPlayMsRef.current = 0;
+      scrobbleAccumulatedMsRef.current = 0;
       playStartedEpochSecRef.current = Math.floor(Date.now() / 1000);
       lastTickTimestampRef.current = autoPlay ? Date.now() : null;
       scrobbledTrackIdRef.current = null;
@@ -1055,16 +1064,18 @@ export function AudioProvider({ children }: AudioProviderProps) {
         }
 
         // Fast-path: if the inactive slot already preloaded & loaded this exact track, swap in 0ms!
+        const candidatePreload = preloadedStreamRef.current;
         if (
           preloadedTrackIdRef.current === track.id &&
           preloadedSlotRef.current !== null &&
-          preloadedStreamRef.current !== null &&
+          candidatePreload !== null &&
+          (!candidatePreload.expiresAt || Date.now() < candidatePreload.expiresAt - 30_000) &&
           startPositionSec <= 0.1
         ) {
           const oldPlayer = getActivePlayer();
           const newSlot = preloadedSlotRef.current;
           const newPlayer = getPlayerBySlot(newSlot);
-          const preloadedStream = preloadedStreamRef.current;
+          const preloadedStream = candidatePreload;
 
           preloadedTrackIdRef.current = null;
           preloadedSlotRef.current = null;
@@ -1406,9 +1417,17 @@ export function AudioProvider({ children }: AudioProviderProps) {
 
       const outgoing = getPlayerBySlot(outgoingSlot);
       const incoming = getPlayerBySlot(incomingSlot);
-      if (!outgoing || !incoming) return;
-
       const incomingStream = preloadedStreamRef.current;
+      if (
+        !outgoing ||
+        !incoming ||
+        !incoming.isLoaded ||
+        !incomingStream ||
+        (incomingStream.expiresAt && Date.now() >= incomingStream.expiresAt - 30_000)
+      ) {
+        return;
+      }
+
       const durationMs = Math.max(1000, Math.min(12000, fadeSeconds * 1000));
       const startedAt = Date.now();
       isCrossfadingRef.current = true;
@@ -1446,9 +1465,18 @@ export function AudioProvider({ children }: AudioProviderProps) {
           preloadedSlotRef.current = null;
           preloadedStreamRef.current = null;
 
+          currentTrackRef.current = nextTrack;
+          if (outgoing && outgoing !== incoming && Platform.OS !== 'web' && !IS_EXPO_GO) {
+            try {
+              outgoing.clearLockScreenControls();
+            } catch {
+              // Ignore if already cleared.
+            }
+          }
           activePlayTrackRef.current = nextTrack;
           loadedTrackIdRef.current = nextTrack.id;
           accumulatedPlayMsRef.current = 0;
+          scrobbleAccumulatedMsRef.current = 0;
           playStartedEpochSecRef.current = Math.floor(Date.now() / 1000);
           lastTickTimestampRef.current = Date.now();
           scrobbledTrackIdRef.current = null;
@@ -1516,6 +1544,7 @@ export function AudioProvider({ children }: AudioProviderProps) {
         safePlay(player);
         setIsPlaying(true);
       }
+      scrobbleAccumulatedMsRef.current = 0;
       playStartedEpochSecRef.current = Math.floor(Date.now() / 1000);
       lastTickTimestampRef.current = Date.now();
       return;
@@ -1524,18 +1553,20 @@ export function AudioProvider({ children }: AudioProviderProps) {
     // 0ms gapless handoff when next track is already preloaded in inactive player.
     const nextIdx = queueManager.getNextIndex();
     const nextCandidate = nextIdx !== null ? queueManager.getState().items[nextIdx] : null;
+    const gaplessPreload = preloadedStreamRef.current;
     if (
       nextCandidate &&
       preloadedTrackIdRef.current === nextCandidate.id &&
       preloadedSlotRef.current !== null &&
-      preloadedStreamRef.current !== null
+      gaplessPreload !== null &&
+      (!gaplessPreload.expiresAt || Date.now() < gaplessPreload.expiresAt - 30_000)
     ) {
       const outgoing = getActivePlayer();
       const incomingSlot = preloadedSlotRef.current;
       const incoming = getPlayerBySlot(incomingSlot);
-      const stream = preloadedStreamRef.current;
+      const stream = gaplessPreload;
 
-      if (incoming) {
+      if (incoming && incoming.isLoaded) {
         safePause(outgoing);
         safeSetVolume(outgoing, 0);
         activeSlotRef.current = incomingSlot;
@@ -1553,9 +1584,18 @@ export function AudioProvider({ children }: AudioProviderProps) {
         applyRateToPlayer(incoming, playbackSettingsRef.current.playbackSpeed);
         safePlay(incoming);
 
+        currentTrackRef.current = nextCandidate;
+        if (outgoing && outgoing !== incoming && Platform.OS !== 'web' && !IS_EXPO_GO) {
+          try {
+            outgoing.clearLockScreenControls();
+          } catch {
+            // Ignore if already cleared.
+          }
+        }
         activePlayTrackRef.current = nextCandidate;
         loadedTrackIdRef.current = nextCandidate.id;
         accumulatedPlayMsRef.current = 0;
+        scrobbleAccumulatedMsRef.current = 0;
         playStartedEpochSecRef.current = Math.floor(Date.now() / 1000);
         lastTickTimestampRef.current = Date.now();
         scrobbledTrackIdRef.current = null;
@@ -1883,6 +1923,7 @@ export function AudioProvider({ children }: AudioProviderProps) {
         if (lastTickTimestampRef.current !== null) {
           const delta = Math.min(2000, Math.max(0, now - lastTickTimestampRef.current));
           accumulatedPlayMsRef.current += delta;
+          scrobbleAccumulatedMsRef.current += delta;
         }
         lastTickTimestampRef.current = now;
         maybeScrobble(track, durationSec);
@@ -2011,6 +2052,7 @@ export function AudioProvider({ children }: AudioProviderProps) {
     // Hydrate DB, persisted settings, AudioLab device name, and pending scrobbles.
     void (async () => {
       await initDatabase().catch(() => {});
+      void refreshBlockedCache().catch(() => {});
       const [pb, lab, scrobble] = await Promise.all([
         getPlaybackSettings().catch(() => DEFAULT_PLAYBACK_SETTINGS),
         getAudioLabSettings().catch(() => DEFAULT_AUDIO_LAB_SETTINGS),
@@ -2652,6 +2694,30 @@ export function AudioProvider({ children }: AudioProviderProps) {
     };
   }, [togglePlayPause, skipNext, skipPrevious, seekTo]);
 
+  // Handle home-screen widget & native remote media broadcast actions.
+  useEffect(() => {
+    if (Platform.OS === 'web' || !isNativeAvailable()) return;
+    const sub = addRemoteMediaActionListener((event) => {
+      const action = event?.action;
+      if (action === 'next') {
+        void remoteHandlersRef.current.skipNext();
+      } else if (action === 'previous') {
+        void remoteHandlersRef.current.skipPrevious();
+      } else if (action === 'toggle') {
+        void remoteHandlersRef.current.togglePlayPause();
+      } else if (action === 'play') {
+        if (!isPlayingRef.current) void remoteHandlersRef.current.togglePlayPause();
+      } else if (action === 'pause') {
+        if (isPlayingRef.current) void remoteHandlersRef.current.togglePlayPause();
+      } else if (action === 'seek' && typeof event.positionMs === 'number' && Number.isFinite(event.positionMs)) {
+        void remoteHandlersRef.current.seekTo(event.positionMs / 1000);
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, []);
+
   const setShuffle = useCallback((enabled: boolean) => {
     queueManager.setShuffle(enabled);
   }, []);
@@ -2725,6 +2791,7 @@ export function AudioProvider({ children }: AudioProviderProps) {
   const translateCurrentLyrics = useCallback(
     async (targetLang?: string): Promise<LyricsData | null> => {
       if (!currentLyrics || currentLyrics.lines.length === 0) return null;
+      const targetTrackId = currentLyrics.trackId;
       const aiConfig = await getAiConfig().catch(() => null);
       const lang = targetLang || aiConfig?.targetLanguage || 'en';
       const translatedLines = await translateLyrics(currentLyrics.lines, lang, aiConfig);
@@ -2732,7 +2799,9 @@ export function AudioProvider({ children }: AudioProviderProps) {
         ...currentLyrics,
         lines: translatedLines,
       };
-      setCurrentLyrics(updated);
+      if (currentTrackRef.current?.id === targetTrackId) {
+        setCurrentLyrics(updated);
+      }
       void saveLyrics(updated).catch(() => {});
       return updated;
     },

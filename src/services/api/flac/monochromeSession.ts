@@ -43,6 +43,7 @@ const SESSION_HOSTS = new Set([
 
 let cachedSession: MonochromeSessionState | null = null;
 let hydrated = false;
+let hydratePromise: Promise<MonochromeSessionState | null> | null = null;
 const listeners = new Set<() => void>();
 
 function notifyListeners(): void {
@@ -85,23 +86,33 @@ export function normalizeMonochromeExpirySec(token: string, rawExpires: unknown)
 
 export async function hydrateMonochromeSession(): Promise<MonochromeSessionState | null> {
   if (hydrated) return getLiveMonochromeSession();
-  hydrated = true;
-  try {
-    const [token, expRaw] = await Promise.all([
-      AsyncStorage.getItem(STORAGE_KEY_TOKEN),
-      AsyncStorage.getItem(STORAGE_KEY_EXPIRES),
-    ]);
-    const expSec = expRaw ? Number(expRaw) : 0;
-    if (token && Number.isFinite(expSec) && expSec > nowSec() + MIN_VALID_MARGIN_SEC) {
-      cachedSession = { value: token, expiresAtSec: expSec };
-    } else {
-      cachedSession = null;
+  if (hydratePromise) return hydratePromise;
+  hydratePromise = (async () => {
+    try {
+      const [token, expRaw] = await Promise.all([
+        AsyncStorage.getItem(STORAGE_KEY_TOKEN),
+        AsyncStorage.getItem(STORAGE_KEY_EXPIRES),
+      ]);
+      if (!hydrated) {
+        const expSec = expRaw ? Number(expRaw) : 0;
+        if (token && Number.isFinite(expSec) && expSec > nowSec() + MIN_VALID_MARGIN_SEC) {
+          cachedSession = { value: token, expiresAtSec: expSec };
+        } else {
+          cachedSession = null;
+        }
+      }
+    } catch {
+      if (!hydrated) {
+        cachedSession = null;
+      }
+    } finally {
+      hydrated = true;
+      hydratePromise = null;
     }
-  } catch {
-    cachedSession = null;
-  }
-  notifyListeners();
-  return getLiveMonochromeSession();
+    notifyListeners();
+    return getLiveMonochromeSession();
+  })();
+  return hydratePromise;
 }
 
 export function getLiveMonochromeSession(): MonochromeSessionState | null {

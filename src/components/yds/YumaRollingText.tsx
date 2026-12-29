@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
@@ -19,22 +19,48 @@ interface RollingDigitProps {
   reduceMotion: boolean;
 }
 
+function compareNumericText(a: string, b: string): number {
+  const cleanA = a.trim();
+  const cleanB = b.trim();
+  if (cleanA === cleanB) return 0;
+
+  // Handle time strings like "10:00" vs "9:59" or "1:02:03" vs "59:59"
+  if (/^\d+(?::\d+)+$/.test(cleanA) && /^\d+(?::\d+)+$/.test(cleanB)) {
+    const toSeconds = (s: string) =>
+      s.split(':').reduce((acc, part) => acc * 60 + Number(part), 0);
+    return toSeconds(cleanA) - toSeconds(cleanB);
+  }
+
+  // Handle plain or comma-formatted numbers
+  const numA = Number(cleanA.replace(/,/g, ''));
+  const numB = Number(cleanB.replace(/,/g, ''));
+  if (Number.isFinite(numA) && Number.isFinite(numB) && cleanA !== '' && cleanB !== '') {
+    return numA - numB;
+  }
+
+  return cleanA.localeCompare(cleanB);
+}
+
 function RollingDigit({ char, direction, textStyle, reduceMotion }: RollingDigitProps) {
-  const prevCharRef = useRef(char);
+  const [{ current, outgoing }, setDigits] = useState<{ current: string; outgoing: string }>({
+    current: char,
+    outgoing: char,
+  });
   const progress = useSharedValue(1);
-  const outgoingRef = useRef(char);
+
+  if (current !== char) {
+    setDigits({ current: char, outgoing: current });
+  }
 
   useEffect(() => {
-    if (prevCharRef.current === char) return;
-    outgoingRef.current = prevCharRef.current;
-    prevCharRef.current = char;
+    if (current === outgoing) return;
     if (reduceMotion) {
       progress.value = 1;
       return;
     }
     progress.value = 0;
     progress.value = withTiming(1, { duration: ROLL_DURATION_MS, easing: ROLL_EASING });
-  }, [char, reduceMotion, progress]);
+  }, [current, outgoing, reduceMotion, progress]);
 
   const incomingStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
@@ -49,10 +75,10 @@ function RollingDigit({ char, direction, textStyle, reduceMotion }: RollingDigit
   return (
     <View style={styles.digitSlot}>
       <Animated.Text style={[textStyle, styles.tabular, styles.outgoing, outgoingStyle]}>
-        {outgoingRef.current}
+        {outgoing}
       </Animated.Text>
       <Animated.Text style={[textStyle, styles.tabular, incomingStyle]}>
-        {char}
+        {current}
       </Animated.Text>
     </View>
   );
@@ -77,20 +103,20 @@ export function YumaRollingText({
   direction = 'auto',
 }: YumaRollingTextProps) {
   const { palette, appearance } = useTheme();
-  const prevTextRef = useRef(text);
+  const [dirState, setDirState] = useState<{ prevText: string; autoDir: 1 | -1 }>({
+    prevText: text,
+    autoDir: 1,
+  });
+
+  if (dirState.prevText !== text) {
+    setDirState({
+      prevText: text,
+      autoDir: compareNumericText(text, dirState.prevText) >= 0 ? 1 : -1,
+    });
+  }
 
   const resolvedDirection: 1 | -1 =
-    direction === 'up'
-      ? 1
-      : direction === 'down'
-        ? -1
-        : text >= prevTextRef.current
-          ? 1
-          : -1;
-
-  useEffect(() => {
-    prevTextRef.current = text;
-  }, [text]);
+    direction === 'up' ? 1 : direction === 'down' ? -1 : dirState.autoDir;
 
   const mergedStyle: StyleProp<TextStyle> = [{ color: palette.onSurface }, style];
 

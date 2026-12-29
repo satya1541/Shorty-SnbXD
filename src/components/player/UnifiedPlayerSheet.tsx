@@ -2136,6 +2136,11 @@ export function UnifiedPlayerSheet() {
             progress.value = withSpring(1, { damping: 28, stiffness: 260 });
           }
         },
+        onPanResponderTerminate: () => {
+          if (overlayTabRef.current === 'none') {
+            progress.value = withSpring(1, { damping: 28, stiffness: 260 });
+          }
+        },
       }),
     [clearCollapseTimer, dragStartProgressSV, finalizeCollapseState, handleCloseOverlayFromSwipe, progress]
   );
@@ -2183,6 +2188,9 @@ export function UnifiedPlayerSheet() {
           } else {
             progress.value = withSpring(1, { damping: 28, stiffness: 260 });
           }
+        },
+        onPanResponderTerminate: () => {
+          progress.value = withSpring(1, { damping: 28, stiffness: 260 });
         },
       }),
     [
@@ -2479,17 +2487,6 @@ export function UnifiedPlayerSheet() {
           accessibilityRole="button"
           accessibilityLabel={`Now playing ${currentTrack.title} by ${currentTrack.artist}. Tap to expand player.`}
         >
-            {canvasUrl &&
-            Platform.OS !== 'web' &&
-            !isExpanded &&
-            !hideMiniOnRoute &&
-            !appearance.reduceMotion ? (
-              <CanvasVideoLayer
-                url={canvasUrl}
-                dimOpacity={0.56}
-                active={isPlaying}
-              />
-            ) : null}
             {useStaticBlur ? (
               <BlurView
                 intensity={isDark ? 42 : 52}
@@ -2627,13 +2624,10 @@ export function UnifiedPlayerSheet() {
           {/* Top Bar (smoothly recedes behind Queue during YumaPlayer 02:44–02:53 slide-up) */}
           <Animated.View
             pointerEvents={overlayTab === 'queue' ? 'none' : 'auto'}
-            style={[
-              styles.topArea,
-              fullControlsMorphStyle,
-              overlayTab === 'lyrics' ? null : playerQueueRecedeStyle,
-            ]}
+            style={overlayTab === 'lyrics' ? null : playerQueueRecedeStyle}
             {...headerPanResponder.panHandlers}
           >
+            <Animated.View style={[styles.topArea, fullControlsMorphStyle]}>
             {overlayTab === 'lyrics' ? (
               <View style={styles.compactHeaderBar}>
                 <YumaPressable
@@ -2736,6 +2730,7 @@ export function UnifiedPlayerSheet() {
                 </YumaPressable>
               </Animated.View>
             )}
+            </Animated.View>
           </Animated.View>
 
           {/* Expandable Overlay Content OR Main Player Stage */}
@@ -2788,19 +2783,22 @@ export function UnifiedPlayerSheet() {
 
               {/* Single-Line Inline Lyrics Strip RIGHT ABOVE Song Title (respects inlineLyrics toggle) */}
               {appearance.inlineLyrics ? (
-                <Animated.View style={[styles.inlineLyricsWrap, chromeFadeStyle, fullControlsMorphStyle]}>
-                  <InlineLyricsStrip
-                    active={isExpanded && overlayTab === 'none'}
-                    onPress={() => {
-                      haptics.click();
-                      setOverlayTab('lyrics');
-                    }}
-                  />
+                <Animated.View style={chromeFadeStyle}>
+                  <Animated.View style={[styles.inlineLyricsWrap, fullControlsMorphStyle]}>
+                    <InlineLyricsStrip
+                      active={isExpanded && overlayTab === 'none'}
+                      onPress={() => {
+                        haptics.click();
+                        setOverlayTab('lyrics');
+                      }}
+                    />
+                  </Animated.View>
                 </Animated.View>
               ) : null}
 
               {/* Song Info + Outlined Heart */}
-              <Animated.View style={[styles.infoSection, chromeFadeStyle, fullControlsMorphStyle]}>
+              <Animated.View style={chromeFadeStyle}>
+                <Animated.View style={[styles.infoSection, fullControlsMorphStyle]}>
                 <View style={styles.infoTextCol}>
                   {appearance.scrollingTextEnabled ? (
                     <SongTitleText text={currentTrack.title} color={palette.onSurface} />
@@ -2835,6 +2833,7 @@ export function UnifiedPlayerSheet() {
                     fill={currentTrack.liked ? '#FF2D55' : 'transparent'}
                   />
                 </YumaPressable>
+                </Animated.View>
               </Animated.View>
 
               {/* SponsorBlock Auto-Skip Pill */}
@@ -2873,17 +2872,20 @@ export function UnifiedPlayerSheet() {
               ) : null}
 
               {/* Stardust Progress Bar */}
-              <Animated.View style={[styles.scrubberContainer, chromeFadeStyle, fullControlsMorphStyle]}>
-                <PlayerScrubberSection
-                  isExpanded={isExpanded}
-                  trackId={currentTrack.id}
-                  trackDurationSec={currentTrack.durationSec}
-                />
+              <Animated.View style={chromeFadeStyle}>
+                <Animated.View style={[styles.scrubberContainer, fullControlsMorphStyle]}>
+                  <PlayerScrubberSection
+                    isExpanded={isExpanded}
+                    trackId={currentTrack.id}
+                    trackDurationSec={currentTrack.durationSec}
+                  />
+                </Animated.View>
               </Animated.View>
 
               {/* Centered Codec / Bitrate Badge + Matching YouTube Likes/Dislikes Pill */}
               {appearance.showCodecInfo || activeRydVotes ? (
-                <Animated.View style={[styles.codecPillWrap, chromeFadeStyle, fullControlsMorphStyle]}>
+                <Animated.View style={chromeFadeStyle}>
+                  <Animated.View style={[styles.codecPillWrap, fullControlsMorphStyle]}>
                   {appearance.showCodecInfo ? (
                     <View
                       style={[
@@ -2905,14 +2907,20 @@ export function UnifiedPlayerSheet() {
                             ? 'Loading…'
                             : 'Unavailable'
                           : activeStreamSource === 'flac'
-                            ? activeStreamCodec === 'aac' || activeStreamCodec === 'mp3'
-                              ? `${activeStreamCodec.toUpperCase()}  |  ${activeStreamBitrateKbps ? `${activeStreamBitrateKbps} kbps  |  ` : ''}LOSSY`
-                              : 'FLAC  |  LOSSLESS'
+                            ? activeStreamCodec?.toLowerCase().includes('flac')
+                              ? 'FLAC  |  LOSSLESS'
+                              : activeStreamCodec
+                                ? `${activeStreamCodec.toUpperCase()}  |  ${activeStreamBitrateKbps ? `${activeStreamBitrateKbps} kbps  |  ` : ''}LOSSY`
+                                : 'AUDIO  |  STREAM'
                             : activeStreamSource === 'jiosaavn'
-                              ? `AAC  |  ${activeStreamBitrateKbps || currentTrack.bitrate || 320} kbps`
+                              ? activeStreamBitrateKbps || currentTrack.bitrate
+                                ? `AAC  |  ${activeStreamBitrateKbps || currentTrack.bitrate} kbps`
+                                : 'AAC'
                               : activeStreamSource === 'local'
-                                ? `LOCAL  |  ${activeStreamBitrateKbps || currentTrack.bitrate || 320} kbps`
-                                : `${(activeStreamCodec || 'opus').toUpperCase()}  |  ${activeStreamBitrateKbps || currentTrack.bitrate || 128} kbps`}
+                                ? activeStreamBitrateKbps || currentTrack.bitrate
+                                  ? `LOCAL  |  ${activeStreamBitrateKbps || currentTrack.bitrate} kbps`
+                                  : 'LOCAL'
+                                : `${(activeStreamCodec || 'opus').toUpperCase()}${activeStreamBitrateKbps || currentTrack.bitrate ? `  |  ${activeStreamBitrateKbps || currentTrack.bitrate} kbps` : ''}`}
                       </Text>
                     </View>
                   ) : null}
@@ -2956,11 +2964,13 @@ export function UnifiedPlayerSheet() {
                       </Text>
                     </View>
                   ) : null}
+                  </Animated.View>
                 </Animated.View>
               ) : null}
 
               {/* Transport Row: Shuffle | (Prev [Play FAB] Next) Pill | Repeat */}
-              <Animated.View style={[styles.transportRow, chromeFadeStyle, fullControlsMorphStyle]}>
+              <Animated.View style={chromeFadeStyle}>
+                <Animated.View style={[styles.transportRow, fullControlsMorphStyle]}>
                 <YumaPressable
                   onPress={() => {
                     haptics.selection();
@@ -3068,6 +3078,7 @@ export function UnifiedPlayerSheet() {
                     <View style={[styles.activeDot, { backgroundColor: palette.primary }]} />
                   ) : null}
                 </YumaPressable>
+                </Animated.View>
               </Animated.View>
             </Animated.View>
           )}
@@ -3129,12 +3140,9 @@ export function UnifiedPlayerSheet() {
           ) : (
             <Animated.View
               pointerEvents={overlayTab === 'queue' ? 'none' : 'auto'}
-              style={[
-                styles.bottomActionBar,
-                fullControlsMorphStyle,
-                overlayTab === 'none' ? queueBottomBarStyle : playerQueueRecedeStyle,
-              ]}
+              style={overlayTab === 'none' ? queueBottomBarStyle : playerQueueRecedeStyle}
             >
+              <Animated.View style={[styles.bottomActionBar, fullControlsMorphStyle]}>
             <YumaPressable
               onPress={() => {
                 haptics.click();
@@ -3166,6 +3174,7 @@ export function UnifiedPlayerSheet() {
                 }
               />
             </YumaPressable>
+              </Animated.View>
             </Animated.View>
           )}
         </View>

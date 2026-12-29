@@ -81,11 +81,14 @@ export const MoodGenreCard = React.memo(function MoodGenreCard({
     let cancelled = false;
     let promise = inFlightRequests.get(cacheKey);
     if (!promise) {
-      promise = InnerTube.browseMoodThumbnail(browseId, params).then((url) => {
-        if (url) moodArtworkCache.set(cacheKey, url);
-        inFlightRequests.delete(cacheKey);
-        return url;
-      });
+      promise = InnerTube.browseMoodThumbnail(browseId, params)
+        .then((url) => {
+          if (url) moodArtworkCache.set(cacheKey, url);
+          return url;
+        })
+        .finally(() => {
+          inFlightRequests.delete(cacheKey);
+        });
       inFlightRequests.set(cacheKey, promise);
     }
 

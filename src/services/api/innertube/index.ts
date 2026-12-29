@@ -88,6 +88,8 @@ const streamMissUntil = new Map<string, number>();
 function syncAuthStateCache(cookie: string | null): void {
   if (cookie !== lastAuthCookieSnapshot) {
     lastAuthCookieSnapshot = cookie;
+    cachedVisitorData = null;
+    visitorDataExpiresAt = 0;
     clientCooldownUntil.clear();
     consecutiveLoginRequired.clear();
     streamMissUntil.clear();
@@ -363,9 +365,10 @@ function audioFormatScore(f: RawStreamingFormat): number {
   if (f.itag === 250) return 4_000 + kbps;
   if (f.itag === 249) return 2_000 + kbps;
   if (f.itag === 139) return 1_000 + kbps;
-  // Any other audio stream ranked strictly by bitrate (preferring Opus slightly at equal bitrate)
+  if (f.itag === 599 || f.itag === 600) return 500 + kbps; // Ultralow ~32–35 kbps
+  // Any other audio stream ranked strictly below itag 140 (6_000) so unknown/low streams never beat 128 kbps AAC
   const isOpus = typeof f.mimeType === 'string' && f.mimeType.toLowerCase().includes('opus');
-  return 7_000 + kbps + (isOpus ? 15 : 0);
+  return 5_000 + kbps + (isOpus ? 15 : 0);
 }
 
 function pickAudioFormat(
@@ -404,10 +407,9 @@ function pickAudioFormat(
         f.itag === 139 ||
         (typeof f.mimeType === 'string' && f.mimeType.toLowerCase().includes('mp4'))
     );
-    if (aacOnly.length > 0) {
-      aacOnly.sort((a, b) => audioFormatScore(b) - audioFormatScore(a));
-      return aacOnly[0] ?? null;
-    }
+    if (aacOnly.length === 0) return null;
+    aacOnly.sort((a, b) => audioFormatScore(b) - audioFormatScore(a));
+    return aacOnly[0] ?? null;
   }
 
   if (preferredQuality === 'low') {
