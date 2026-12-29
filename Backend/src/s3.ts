@@ -29,7 +29,7 @@ export function getReleasesPrefix(): string {
   return `api/${cleaned}`;
 }
 
-const SAFE_APK_KEY_RE = /^[a-zA-Z0-9/_-]+\/[a-zA-Z0-9._-]+\.apk$/i;
+const SAFE_APK_KEY_RE = /^[a-zA-Z0-9/._-]+\/[a-zA-Z0-9._-]+\.apk$/i;
 
 export function isValidApkKey(s3Key: string): boolean {
   const key = s3Key.trim();
