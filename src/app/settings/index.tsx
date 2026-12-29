@@ -37,6 +37,7 @@ import {
   YumaSegmentGroup,
 } from '@/components/yds';
 import { getDisplayAppVersion } from '@/constants/version';
+import { checkForApkUpdate } from '@/services/apkUpdate';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import {
@@ -130,6 +131,8 @@ export default function SettingsIndexScreen() {
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>('idle');
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [debugOn, setDebugOn] = useState<boolean>(() => isPlaybackDebugEnabled());
+  const [apkChecking, setApkChecking] = useState(false);
+  const [apkHint, setApkHint] = useState<string>('Download new native APK from api.sevennova.in');
   const currentYear = new Date().getFullYear();
 
   useEffect(() => {
@@ -139,6 +142,28 @@ export default function SettingsIndexScreen() {
 
   const appVersion = getDisplayAppVersion();
   const channelLabel = Updates.channel ? ` · ${Updates.channel}` : '';
+
+  const handleCheckApkUpdate = useCallback(async () => {
+    if (apkChecking) return;
+    haptics.click();
+    setApkChecking(true);
+    setApkHint('Checking api.sevennova.in…');
+    try {
+      const res = await checkForApkUpdate({ force: true, openModalIfAvailable: true });
+      if (res.status === 'update-available' && res.release) {
+        setApkHint(`Update v${res.release.version} available`);
+        haptics.confirm();
+      } else if (res.status === 'up-to-date') {
+        setApkHint(res.message ?? `Up to date (v${appVersion})`);
+      } else if (res.status === 'skipped') {
+        setApkHint('APK updates are Android only');
+      } else {
+        setApkHint(res.message ?? 'Could not reach update server');
+      }
+    } finally {
+      setApkChecking(false);
+    }
+  }, [apkChecking, appVersion, haptics]);
 
   const handleUpdatePress = useCallback(async () => {
     if (updateStatus === 'checking' || updateStatus === 'downloading') return;
@@ -615,8 +640,19 @@ export default function SettingsIndexScreen() {
           )}
 
           <View style={styles.section}>
-            <SectionHeader title="Diagnostics" />
+            <SectionHeader title="App & Diagnostics" />
             <YumaSegmentGroup>
+              <YumaPreferenceRow
+                title="Check for APK Update"
+                description={apkHint}
+                badge={apkChecking ? '…' : 'APK'}
+                icon={<Download size={20} color={palette.primary} />}
+                iconBackgroundColor={hexToRgba(palette.primary, 0.14)}
+                showChevron
+                onPress={() => {
+                  void handleCheckApkUpdate();
+                }}
+              />
               <YumaPreferenceRow
                 title="Playback Debug Logs"
                 description="Toggle recording & export .json report"

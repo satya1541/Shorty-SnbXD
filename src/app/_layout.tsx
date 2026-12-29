@@ -15,6 +15,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { TrackActionsSheet, UnifiedPlayerSheet } from '@/components/player';
 import {
+  ApkUpdateModal,
   BackdropRecessionProvider,
   ConstellationSplash,
   MonochromeSessionBanner,
@@ -153,6 +154,7 @@ function ShortyShell() {
       <TrackActionsSheet />
       <NetworkStatusBanner />
       <MonochromeSessionBanner />
+      <ApkUpdateModal />
       {showSplash ? (
         <ConstellationSplash
           visible={showSplash}

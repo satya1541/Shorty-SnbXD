@@ -62,3 +62,4 @@ export type { MorphingHeaderType, YumaMorphingHeaderProps } from './YumaMorphing
 
 export { NetworkStatusBanner } from './NetworkStatusBanner';
 export { MonochromeSessionBanner } from './MonochromeSessionBanner';
+export { ApkUpdateModal } from './ApkUpdateModal';

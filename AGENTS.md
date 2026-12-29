@@ -71,7 +71,7 @@ Whenever a new native APK build is produced:
 6. Verify `GET https://api.sevennova.in/v1/releases/latest?channel=<stable|preview>` returns the new version and `downloadUrl` redirects (`302`) to S3 while incrementing `downloads`.
 - Never store APKs outside `api/releases/` in S3, and never commit `Backend/.env` or `Backend/data/`.
 
-**Planned (not implemented in `src/` yet):** Add a lightweight in-app APK update checker + modal (plus a "Check for Updates" button in Settings):
+**Implemented in `src/`:** In-app APK update checker + modal (`src/services/apkUpdate.ts`, `src/components/yds/ApkUpdateModal.tsx`, mounted in `src/app/_layout.tsx`, plus "Check for APK Update" row in `src/app/settings/index.tsx`):
 - On app open (throttled to every 6–12h) or manual tap, call `GET https://api.sevennova.in/v1/releases/latest?channel=<stable|preview>` (uses `ETag`/`304`).
 - Compare `server.versionCode` against installed `android.versionCode`; if newer, show version, APK size, and `notes`, with a "Download Update" button opening `downloadUrl` (`302` to S3, increments counter). Hide "Later" if `forceUpdate: true` or installed version `< minVersion`.
 
