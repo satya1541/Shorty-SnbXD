@@ -19,6 +19,8 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  ThumbsDown,
+  ThumbsUp,
 } from 'lucide-react-native';
 import React, {
   startTransition,
@@ -82,6 +84,7 @@ import {
 } from '@/components/yds';
 import { useAudio, useAudioProgress } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { fetchVotes, type RydVotes } from '@/services/api/ryd';
 import { upscaleThumbnailUrl } from '@/services/api/utils';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Motion, Radius, Spacing } from '@/theme/tokens';
@@ -104,6 +107,14 @@ interface SimpleViewToken {
 }
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+function formatCompactCount(count: number): string {
+  if (!Number.isFinite(count) || count < 0) return '0';
+  if (count >= 1_000_000_000) return `${(count / 1_000_000_000).toFixed(count >= 10_000_000_000 ? 0 : 1).replace(/\.0$/, '')}B`;
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(count >= 10_000_000 ? 0 : 1).replace(/\.0$/, '')}M`;
+  if (count >= 1_000) return `${(count / 1_000).toFixed(count >= 10_000 ? 0 : 1).replace(/\.0$/, '')}K`;
+  return String(Math.round(count));
+}
 
 const MINI_HEIGHT = 64;
 const MINI_ART_SIZE = 40;
@@ -1446,6 +1457,29 @@ export function UnifiedPlayerSheet() {
   const queueProgress = useSharedValue(0);
   const queueDragStartRef = useRef(0);
   const [queueMounted, setQueueMounted] = useState(false);
+  const [rydState, setRydState] = useState<{ trackId: string; votes: RydVotes } | null>(null);
+
+  // Fetch real YouTube likes + estimated dislikes (RYD, 6h cache) only when full player is open.
+  const currentYoutubeId =
+    currentTrack?.youtubeId ??
+    (currentTrack?.source === 'youtube' ? currentTrack.id : null);
+
+  useEffect(() => {
+    if (!currentTrack || !currentYoutubeId || !isExpanded) return;
+    if ((AppState.currentState ?? 'active') !== 'active') return;
+    const trackId = currentTrack.id;
+    let cancelled = false;
+    void fetchVotes(currentYoutubeId).then((votes) => {
+      if (cancelled || !votes) return;
+      setRydState({ trackId, votes });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack?.id, currentYoutubeId, isExpanded]);
+
+  const activeRydVotes =
+    currentTrack && rydState?.trackId === currentTrack.id ? rydState.votes : null;
 
   // Track the full physical screen height (including Android edge-to-edge system bars).
   // `useWindowDimensions().height` can exclude the nav bar on Android, which caused the
@@ -2847,39 +2881,81 @@ export function UnifiedPlayerSheet() {
                 />
               </Animated.View>
 
-              {/* Centered Codec / Bitrate Badge Pill (video 01:53–03:08: "OPUS | 65 kbps") */}
-              {appearance.showCodecInfo ? (
+              {/* Centered Codec / Bitrate Badge + Matching YouTube Likes/Dislikes Pill */}
+              {appearance.showCodecInfo || activeRydVotes ? (
                 <Animated.View style={[styles.codecPillWrap, chromeFadeStyle, fullControlsMorphStyle]}>
-                  <View
-                    style={[
-                      styles.codecPill,
-                      {
-                        backgroundColor: hexToRgba(palette.onSurface, 0.08),
-                        borderColor: hexToRgba(palette.onSurface, 0.14),
-                      },
-                    ]}
-                  >
-                    <Text
+                  {appearance.showCodecInfo ? (
+                    <View
                       style={[
-                        styles.codecPillText,
-                        { color: hexToRgba(palette.onSurface, 0.74) },
+                        styles.codecPill,
+                        {
+                          backgroundColor: hexToRgba(palette.onSurface, 0.08),
+                          borderColor: hexToRgba(palette.onSurface, 0.14),
+                        },
                       ]}
                     >
-                      {activeStreamSource === null
-                        ? isBusy
-                          ? 'Loading…'
-                          : 'Unavailable'
-                        : activeStreamSource === 'flac'
-                          ? activeStreamCodec === 'aac' || activeStreamCodec === 'mp3'
-                            ? `${activeStreamCodec.toUpperCase()}  |  ${activeStreamBitrateKbps ? `${activeStreamBitrateKbps} kbps  |  ` : ''}LOSSY`
-                            : 'FLAC  |  LOSSLESS'
-                          : activeStreamSource === 'jiosaavn'
-                            ? `AAC  |  ${activeStreamBitrateKbps || currentTrack.bitrate || 320} kbps`
-                            : activeStreamSource === 'local'
-                              ? `LOCAL  |  ${activeStreamBitrateKbps || currentTrack.bitrate || 320} kbps`
-                              : `${(activeStreamCodec || 'opus').toUpperCase()}  |  ${activeStreamBitrateKbps || currentTrack.bitrate || 128} kbps`}
-                    </Text>
-                  </View>
+                      <Text
+                        style={[
+                          styles.codecPillText,
+                          { color: hexToRgba(palette.onSurface, 0.74) },
+                        ]}
+                      >
+                        {activeStreamSource === null
+                          ? isBusy
+                            ? 'Loading…'
+                            : 'Unavailable'
+                          : activeStreamSource === 'flac'
+                            ? activeStreamCodec === 'aac' || activeStreamCodec === 'mp3'
+                              ? `${activeStreamCodec.toUpperCase()}  |  ${activeStreamBitrateKbps ? `${activeStreamBitrateKbps} kbps  |  ` : ''}LOSSY`
+                              : 'FLAC  |  LOSSLESS'
+                            : activeStreamSource === 'jiosaavn'
+                              ? `AAC  |  ${activeStreamBitrateKbps || currentTrack.bitrate || 320} kbps`
+                              : activeStreamSource === 'local'
+                                ? `LOCAL  |  ${activeStreamBitrateKbps || currentTrack.bitrate || 320} kbps`
+                                : `${(activeStreamCodec || 'opus').toUpperCase()}  |  ${activeStreamBitrateKbps || currentTrack.bitrate || 128} kbps`}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {activeRydVotes ? (
+                    <View
+                      style={[
+                        styles.codecPill,
+                        styles.votesPill,
+                        {
+                          backgroundColor: hexToRgba(palette.onSurface, 0.08),
+                          borderColor: hexToRgba(palette.onSurface, 0.14),
+                        },
+                      ]}
+                    >
+                      <ThumbsUp size={11} color={hexToRgba(palette.onSurface, 0.74)} />
+                      <Text
+                        style={[
+                          styles.codecPillText,
+                          { color: hexToRgba(palette.onSurface, 0.74) },
+                        ]}
+                      >
+                        {formatCompactCount(activeRydVotes.likes)}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.codecPillText,
+                          { color: hexToRgba(palette.onSurface, 0.38) },
+                        ]}
+                      >
+                        |
+                      </Text>
+                      <ThumbsDown size={11} color={hexToRgba(palette.onSurface, 0.74)} />
+                      <Text
+                        style={[
+                          styles.codecPillText,
+                          { color: hexToRgba(palette.onSurface, 0.74) },
+                        ]}
+                      >
+                        {formatCompactCount(activeRydVotes.dislikes)}
+                      </Text>
+                    </View>
+                  ) : null}
                 </Animated.View>
               ) : null}
 
@@ -3478,8 +3554,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
   },
   codecPillWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
     marginTop: -6,
   },
   codecPill: {
@@ -3487,6 +3566,11 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: Radius.pill,
     borderWidth: 0.5,
+  },
+  votesPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   codecPillText: {
     fontFamily: FontFamily.semibold,
