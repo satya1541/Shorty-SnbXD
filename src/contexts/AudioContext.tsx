@@ -1084,13 +1084,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
           if (newPlayer && newPlayer.isLoaded) {
             safePause(oldPlayer);
             safeSetVolume(oldPlayer, 0);
-            if (oldPlayer && oldPlayer !== newPlayer && Platform.OS !== 'web' && !IS_EXPO_GO) {
-              try {
-                oldPlayer.clearLockScreenControls();
-              } catch {
-                // Ignore if already cleared.
-              }
-            }
             activeSlotRef.current = newSlot;
             loadedTrackIdRef.current = track.id;
             logPlaybackDebug(
@@ -1466,13 +1459,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
           preloadedStreamRef.current = null;
 
           currentTrackRef.current = nextTrack;
-          if (outgoing && outgoing !== incoming && Platform.OS !== 'web' && !IS_EXPO_GO) {
-            try {
-              outgoing.clearLockScreenControls();
-            } catch {
-              // Ignore if already cleared.
-            }
-          }
           activePlayTrackRef.current = nextTrack;
           loadedTrackIdRef.current = nextTrack.id;
           accumulatedPlayMsRef.current = 0;
@@ -1585,13 +1571,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
         safePlay(incoming);
 
         currentTrackRef.current = nextCandidate;
-        if (outgoing && outgoing !== incoming && Platform.OS !== 'web' && !IS_EXPO_GO) {
-          try {
-            outgoing.clearLockScreenControls();
-          } catch {
-            // Ignore if already cleared.
-          }
-        }
         activePlayTrackRef.current = nextCandidate;
         loadedTrackIdRef.current = nextCandidate.id;
         accumulatedPlayMsRef.current = 0;
@@ -1744,9 +1723,15 @@ export function AudioProvider({ children }: AudioProviderProps) {
         );
       }
       if (nativeError && track && didFallbackAacForTrackIdRef.current !== track.id) {
+        const isTransientNetworkError =
+          errStatus.errorCode === 'ERROR_CODE_IO_NETWORK_CONNECTION_FAILED' ||
+          errStatus.errorCode === 'ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT' ||
+          /UnknownHostException|Unable to resolve host|SocketTimeoutException/i.test(
+            String(errStatus.errorCause ?? nativeError)
+          );
         logPlaybackDebug(
           'FALLBACK',
-          `ExoPlayer error on "${track.title}" -> retry AAC`,
+          `ExoPlayer error on "${track.title}" -> ${isTransientNetworkError ? 'retry stream (network backoff)' : 'retry AAC'}`,
           String(nativeError)
         );
         didFallbackAacForTrackIdRef.current = track.id;
@@ -1761,16 +1746,27 @@ export function AudioProvider({ children }: AudioProviderProps) {
         isLoadingStreamRef.current = true;
         setIsBuffering(true);
         setIsPlaying(false);
-        void resolveStreamForTrack(track, {
-          ...buildResolveOptions(),
-          // Explicitly disable FLAC mode so the error fallback actually resolves
-          // JioSaavn/YouTube AAC instead of re-fetching the same broken FLAC URL.
-          flacEnabled: false,
-          preferredQuality: 'very_high',
-          bypassCache: true,
-          preferAac: true,
-          preferJioSaavn: true,
-        })
+        const startRetry = () => {
+          if (
+            retryReqId !== loadRequestIdRef.current ||
+            currentTrackRef.current?.id !== track.id
+          ) {
+            return Promise.resolve(null);
+          }
+          return resolveStreamForTrack(track, {
+            ...buildResolveOptions(),
+            // On transient DNS/network drops, keep cached URL and avoid preferAac=true
+            // blasting 10 InnerTube clients into an offline socket.
+            flacEnabled: isTransientNetworkError ? buildResolveOptions().flacEnabled : false,
+            preferredQuality: 'very_high',
+            bypassCache: !isTransientNetworkError,
+            preferAac: !isTransientNetworkError,
+            preferJioSaavn: true,
+          });
+        };
+        void (isTransientNetworkError
+          ? new Promise<void>((r) => setTimeout(r, 1_500)).then(startRetry)
+          : startRetry())
           .then(async (fallbackStream) => {
             if (
               retryReqId !== loadRequestIdRef.current ||
