@@ -30,7 +30,6 @@ import {
   type InnerTubeChartsPage,
   type InnerTubeExplorePage,
 } from '@/services/api';
-import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 
 const BOTTOM_CLEARANCE = 168;
@@ -116,7 +115,7 @@ export default function ExploreScreen() {
           <View style={styles.headerText}>
             <Text style={[styles.screenTitle, { color: palette.onSurface }]}>Explore</Text>
             <Text style={[styles.screenSub, { color: palette.onSurfaceVariant }]}>
-              Charts, new releases & moods
+              Charts & new releases
             </Text>
           </View>
         </View>
@@ -222,51 +221,6 @@ export default function ExploreScreen() {
             />
           </View>
         ) : null}
-
-        {/* Moods & Genres */}
-        {explore?.moodsAndGenres && explore.moodsAndGenres.length > 0 ? (
-          explore.moodsAndGenres.map((group) => (
-            <View key={group.title} style={styles.sectionPadded}>
-              <SectionHeader title={group.title} />
-              <View style={styles.moodGrid}>
-                {group.items.map((item) => {
-                  const stripe = item.stripeColor ?? palette.primary;
-                  return (
-                    <YumaPressable
-                      key={`${item.browseId}_${item.params}_${item.title}`}
-                      onPress={() => {
-                        router.push({
-                          pathname: '/(tabs)/search',
-                          params: { q: item.title },
-                        });
-                      }}
-                      style={[
-                        styles.moodTile,
-                        {
-                          backgroundColor: palette.glassBackground,
-                          borderColor: palette.glassBorder,
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.moodStripe,
-                          { backgroundColor: hexToRgba(stripe, 0.9) },
-                        ]}
-                      />
-                      <Text
-                        numberOfLines={2}
-                        style={[styles.moodLabel, { color: palette.onSurface }]}
-                      >
-                        {item.title}
-                      </Text>
-                    </YumaPressable>
-                  );
-                })}
-              </View>
-            </View>
-          ))
-        ) : null}
       </ScrollView>
     </View>
   );
@@ -332,31 +286,5 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.regular,
     fontSize: 13,
     textAlign: 'center',
-  },
-  moodGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-  },
-  moodTile: {
-    width: '48%',
-    minHeight: 54,
-    borderRadius: Radius.md,
-    borderWidth: 0.5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    overflow: 'hidden',
-    paddingRight: Spacing.sm,
-    gap: Spacing.sm + 2,
-  },
-  moodStripe: {
-    width: 5,
-    alignSelf: 'stretch',
-  },
-  moodLabel: {
-    flex: 1,
-    fontFamily: FontFamily.semibold,
-    fontSize: 13.5,
-    lineHeight: 18,
   },
 });

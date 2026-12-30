@@ -11,7 +11,7 @@ import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
-import { YumaPressable } from '@/components/yds';
+import { YumaPressable } from '@/components/yds/YumaPressable';
 import { useTheme } from '@/contexts/ThemeContext';
 import {
   MONOCHROME_CHALLENGE_URL,

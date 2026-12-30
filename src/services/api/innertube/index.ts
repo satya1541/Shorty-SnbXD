@@ -737,8 +737,32 @@ export const InnerTube = {
     const browseCharts = parseChartsResponse(browseData);
     const analyticsCharts = parseChartsResponse(analyticsData);
 
+    let songs = analyticsCharts.songs.length > 0 ? analyticsCharts.songs : browseCharts.songs;
+
+    // YouTube Music now returns 403 on WEB_MUSIC_ANALYTICS and puts chart rankings
+    // inside playlist cards (e.g. "Trending 20", "Top 100") under FEmusic_charts.
+    // Resolve the first chart playlist automatically so Top Charts always shows real songs.
+    if (songs.length === 0 && browseCharts.playlists.length > 0) {
+      const primaryPlaylist = browseCharts.playlists[0];
+      const plId = primaryPlaylist?.browseId ?? primaryPlaylist?.id;
+      if (plId) {
+        try {
+          const pl = await this.playlist(plId);
+          if (pl?.songs && pl.songs.length > 0) {
+            songs = pl.songs;
+          }
+        } catch {
+          // Fall through to video fallback below.
+        }
+      }
+    }
+
+    if (songs.length === 0 && browseCharts.videos.length > 0) {
+      songs = browseCharts.videos;
+    }
+
     return {
-      songs: analyticsCharts.songs.length > 0 ? analyticsCharts.songs : browseCharts.songs,
+      songs,
       videos: browseCharts.videos,
       artists: browseCharts.artists,
       playlists: browseCharts.playlists,
