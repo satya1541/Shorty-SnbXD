@@ -98,6 +98,7 @@ import {
 import { LyricStoryCardModal } from './LyricStoryCardModal';
 import { PlayerQueueSheet } from './PlayerQueueSheet';
 import { clampNumber, formatTime, getSponsorCategoryLabel } from './utils';
+import { getPlaybackSettings } from '@/services/storage';
 import { YumaSkiaAmbientLayer } from './YumaSkiaAmbientLayer';
 import { YumaSkiaStardustBar } from './YumaSkiaStardustBar';
 import { YumaKaraokeView } from './YumaKaraokeView';
@@ -512,6 +513,20 @@ function PlayerScrubberSection({
   const { palette, appearance, haptics } = useTheme();
   const { isPlaying, seekTo } = useAudio();
   const { positionSec, durationSec } = useAudioProgress();
+  const [crossfadeSec, setCrossfadeSec] = useState(0);
+
+  useEffect(() => {
+    if (!isExpanded) return;
+    let active = true;
+    void getPlaybackSettings()
+      .then((pb) => {
+        if (active) setCrossfadeSec(Math.max(0, pb.crossfadeSeconds || 0));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isExpanded, trackId]);
 
   const [dragSec, setDragSec] = useState<number | null>(null);
   const [pendingSeekSec, setPendingSeekSec] = useState<number | null>(null);
@@ -788,6 +803,11 @@ function PlayerScrubberSection({
             reduceMotion={appearance.reduceMotion}
             accentColor={palette.primary}
             inactiveColor={hexToRgba(palette.onSurface, 0.2)}
+            markerFraction={
+              crossfadeSec > 0 && effectiveDuration > crossfadeSec * 1.5
+                ? (effectiveDuration - crossfadeSec) / effectiveDuration
+                : 1
+            }
           />
         </View>
       </View>
