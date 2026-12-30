@@ -1,126 +1,361 @@
-import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
+/**
+ * Story Director Host for Shorty's YumaPlayer-style Recap experience.
+ *
+ * Features:
+ * - Dynamic slide queue (`getActiveRecapSlides`) skipping empty-data slides
+ * - Auto-advancing top progress bars (fade out after ~1.5s, reappear on slide change)
+ * - Instagram-Stories gestures: tap left 30% / right 70%, rubber-band horizontal swipe,
+ *   long-press (220ms) to pause, swipe down to dismiss
+ * - Safe background snippet playback via `useRecapSnippetPlayer` (pauses main
+ *   `AudioContext` on mount if playing, resumes on unmount/close unless user starts a track)
+ * - Floating Now Playing pill + Mute toggle + Close button + compact Period switcher
+ * - Respects `appearance.reduceMotion` and safe-area insets
+ */
+
 import { router } from 'expo-router';
 import {
-  ArrowLeft,
   Disc3,
   Headphones,
-  Mic2,
-  Play,
-  Share2,
-  BarChart3,
-  TrendingUp,
+  Volume2,
+  VolumeX,
+  X,
 } from 'lucide-react-native';
-import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ScrollView,
   Share,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
-  YumaChip,
-  YumaGlassCard,
-  YumaPressable,
-  YumaArcLoader,
-  YumaRollingText,
-} from '@/components/yds';
+  buildRecapPaletteFromUrl,
+  FALLBACK_RECAP_PALETTE,
+  getCachedRecapPalette,
+  type RecapPalette,
+} from '@/components/recap/recapPalette';
+import {
+  RecapDotGrid,
+  RecapMeshBackdrop,
+  shareRecapCardSvg,
+} from '@/components/recap/RecapPrimitives';
+import {
+  buildRecapShareData,
+  getActiveRecapSlides,
+  RecapSlideView,
+} from '@/components/recap/RecapSlides';
+import { useRecapSnippetPlayer } from '@/components/recap/useRecapSnippetPlayer';
+import { YumaArcLoader, YumaGlassCard, YumaPressable } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { songDao } from '@/db';
+import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
-import type { RecapStats, Track } from '@/types/music';
+import type { ArtistRef, RecapStats, Track } from '@/types/music';
 
-type PeriodDays = 30 | 90 | 365;
+type PeriodDays = 30 | 90 | 365 | 0;
 
-const PERIOD_OPTIONS: Array<{ days: PeriodDays; label: string }> = [
-  { days: 30, label: '30 Days' },
-  { days: 90, label: '90 Days' },
-  { days: 365, label: '1 Year' },
+const PERIOD_OPTIONS: { days: PeriodDays; label: string }[] = [
+  { days: 30, label: '30d' },
+  { days: 90, label: '90d' },
+  { days: 365, label: '1y' },
+  { days: 0, label: 'All Time' },
 ];
-
-function formatMinutes(ms: number): string {
-  const mins = Math.max(0, Math.round(ms / 60_000));
-  if (mins >= 60) {
-    const hrs = Math.floor(mins / 60);
-    const rem = mins % 60;
-    return `${hrs}h ${rem}m`;
-  }
-  return `${mins}m`;
-}
 
 export default function RecapScreen() {
   const { width: windowWidth } = useWindowDimensions();
-  const { palette, haptics } = useTheme();
-  const { playTrack } = useAudio();
+  const insets = useSafeAreaInsets();
+  const { haptics, appearance } = useTheme();
+  const { activeAccount } = useAuth();
+  const { isPlaying, togglePlayPause, playTrack } = useAudio();
+  const snippetPlayer = useRecapSnippetPlayer();
+  const reduceMotion = appearance.reduceMotion;
 
-  const pagerRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [periodDays, setPeriodDays] = useState<PeriodDays>(365);
-  const [activeSlide, setActiveSlide] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [periodDays, setPeriodDays] = useState<PeriodDays>(30);
   const [stats, setStats] = useState<RecapStats | null>(null);
-  const [genres, setGenres] = useState<Array<{ genre: string; count: number }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [palette, setPalette] = useState<RecapPalette>(FALLBACK_RECAP_PALETTE);
+  const [isPaused, setIsPaused] = useState(false);
+  const [deckPaused, setDeckPaused] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
-  const slideWidth = Math.max(280, windowWidth);
-
-  const loadRecap = useCallback(async (days: PeriodDays) => {
-    setLoading(true);
-    try {
-      const data = await songDao.getRecapStats(days);
-      setStats(data);
-      setGenres(data.topGenres);
-    } catch {
-      setStats(null);
-      setGenres([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  // Refs for safe AudioContext pause/resume across mount & unmount
+  const isPlayingRef = useRef(isPlaying);
+  const togglePlayPauseRef = useRef(togglePlayPause);
+  const wasPlayingOnMountRef = useRef(false);
+  const didPlayNewTrackRef = useRef(false);
+  const snippetRef = useRef(snippetPlayer);
 
   useEffect(() => {
-    void loadRecap(periodDays);
-  }, [loadRecap, periodDays]);
+    isPlayingRef.current = isPlaying;
+    togglePlayPauseRef.current = togglePlayPause;
+    snippetRef.current = snippetPlayer;
+  }, [isPlaying, snippetPlayer, togglePlayPause]);
 
-  const handleScrollEnd = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const index = Math.round(e.nativeEvent.contentOffset.x / slideWidth);
-      if (index !== activeSlide) {
-        setActiveSlide(Math.max(0, Math.min(3, index)));
-        haptics.segmentTick();
+  // Pause main audio on mount if playing; release snippet & resume on unmount
+  useEffect(() => {
+    const wasPlaying = isPlayingRef.current;
+    logPlaybackDebug('RECAP', 'Opened Recap screen', `wasMainPlaying=${wasPlaying}`);
+    if (wasPlaying) {
+      wasPlayingOnMountRef.current = true;
+      void togglePlayPauseRef.current().catch(() => {});
+    }
+
+    return () => {
+      const willResume = wasPlayingOnMountRef.current && !didPlayNewTrackRef.current;
+      logPlaybackDebug(
+        'RECAP',
+        'Closed Recap screen',
+        `resumeMain=${willResume} playedNew=${didPlayNewTrackRef.current}`
+      );
+      snippetRef.current.stopAndRelease();
+      if (willResume) {
+        void togglePlayPauseRef.current().catch(() => {});
       }
-    },
-    [activeSlide, haptics, slideWidth]
-  );
+    };
+  }, []);
 
-  const goToSlide = useCallback(
-    (index: number) => {
-      const clamped = Math.max(0, Math.min(3, index));
-      setActiveSlide(clamped);
-      pagerRef.current?.scrollTo({ x: clamped * slideWidth, animated: true });
+  // Load recap stats whenever period changes
+  useEffect(() => {
+    let active = true;
+    const t0 = Date.now();
+    songDao
+      .getRecapStats(periodDays)
+      .then((data) => {
+        if (!active) return;
+        logPlaybackDebug(
+          'RECAP',
+          `Stats loaded (${periodDays}d)`,
+          `${Date.now() - t0}ms plays=${data.totalPlays} tracks=${data.uniqueTracks} artists=${data.uniqueArtists}`,
+          {
+            periodDays,
+            loadMs: Date.now() - t0,
+            totalPlays: data.totalPlays,
+            uniqueTracks: data.uniqueTracks,
+            uniqueArtists: data.uniqueArtists,
+          }
+        );
+        setStats(data);
+        setActiveIndex(0);
+      })
+      .catch((err) => {
+        if (!active) return;
+        logPlaybackDebug(
+          'RECAP',
+          `Stats load failed (${periodDays}d)`,
+          err instanceof Error ? err.message : String(err)
+        );
+        setStats(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [periodDays]);
+
+  const slides = useMemo(() => (stats ? getActiveRecapSlides(stats) : []), [stats]);
+  const safeIndex = slides.length > 0 ? Math.min(activeIndex, slides.length - 1) : 0;
+  const activeSlide = slides[safeIndex] ?? null;
+
+  // Animation SharedValues
+  const enter = useSharedValue(1);
+  const exit = useSharedValue(0);
+  const dragX = useSharedValue(0);
+  const dragY = useSharedValue(0);
+  const progressAnim = useSharedValue(0);
+  const barsOpacity = useSharedValue(1);
+
+  const selectPaletteFromUrl = useCallback((url: string | null | undefined) => {
+    if (!url) {
+      void Promise.resolve().then(() => setPalette(FALLBACK_RECAP_PALETTE));
+      return undefined;
+    }
+    const cached = getCachedRecapPalette(url);
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) setPalette(cached);
+    });
+    void buildRecapPaletteFromUrl(url)
+      .then((next) => {
+        if (!cancelled) setPalette(next);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Drive slide transition, palette extraction, snippet sync & prewarm on slide change
+  useEffect(() => {
+    if (!activeSlide) return;
+
+    logPlaybackDebug(
+      'RECAP',
+      `Slide ${safeIndex + 1}/${slides.length}: ${activeSlide.id}`,
+      activeSlide.previewTrack ? `snippet="${activeSlide.previewTrack.title}"` : 'no snippet'
+    );
+
+    const cleanupPalette = selectPaletteFromUrl(activeSlide.paletteUrl);
+
+    if (reduceMotion) {
+      enter.value = 1;
+      exit.value = 0;
+    } else {
+      enter.value = 0;
+      exit.value = 0;
+      enter.value = withTiming(1, { duration: 480 });
+    }
+
+    // Sync background snippet + prewarm next 1–2 slides
+    snippetRef.current.playSnippet(activeSlide.previewTrack);
+    const toPrewarm: Track[] = [];
+    for (let offset = 1; offset <= 2; offset += 1) {
+      const nextSlide = slides[safeIndex + offset];
+      if (nextSlide?.previewTrack) toPrewarm.push(nextSlide.previewTrack);
+    }
+    if (toPrewarm.length > 0) {
+      snippetRef.current.prewarm(toPrewarm);
+    }
+
+    return () => {
+      cleanupPalette?.();
+    };
+  }, [activeSlide, enter, exit, reduceMotion, safeIndex, selectPaletteFromUrl, slides]);
+
+  // Reappear progress bars briefly on slide change / pause, then fade gently after ~1.5s
+  const activeSlideId = activeSlide?.id ?? null;
+  useEffect(() => {
+    if (!activeSlideId) return;
+    barsOpacity.set(withTiming(1, { duration: 160 }));
+    if (isPaused || deckPaused || activeSlideId === 'summary') return;
+
+    const fadeTimer = setTimeout(() => {
+      barsOpacity.set(withTiming(0.28, { duration: 420 }));
+    }, 1500);
+
+    return () => {
+      clearTimeout(fadeTimer);
+    };
+  }, [activeSlideId, barsOpacity, deckPaused, isPaused]);
+
+  // Auto-advance timer (pauses on long-press, album deck drag, or summary slide)
+  const remainingRef = useRef(0);
+  const lastTickRef = useRef(0);
+
+  useEffect(() => {
+    if (!activeSlide || activeSlide.durationMs <= 0) {
+      progressAnim.value = activeSlide?.id === 'summary' ? 1 : 0;
+      return;
+    }
+    remainingRef.current = activeSlide.durationMs;
+    progressAnim.value = 0;
+  }, [activeSlide, progressAnim, safeIndex]);
+
+  useEffect(() => {
+    if (!activeSlide || activeSlide.durationMs <= 0 || isPaused || deckPaused) {
+      if (isPaused || deckPaused) {
+        barsOpacity.set(withTiming(1, { duration: 160 }));
+      }
+      return;
+    }
+
+    const total = activeSlide.durationMs;
+    lastTickRef.current = Date.now();
+
+    const interval = setInterval(() => {
+      const now = Date.now();
+      const delta = now - lastTickRef.current;
+      lastTickRef.current = now;
+      remainingRef.current = Math.max(0, remainingRef.current - delta);
+      const ratio = 1 - remainingRef.current / total;
+      progressAnim.value = Math.min(1, Math.max(0, ratio));
+
+      if (remainingRef.current <= 0) {
+        clearInterval(interval);
+        if (safeIndex < slides.length - 1) {
+          setActiveIndex((idx) => Math.min(slides.length - 1, idx + 1));
+        }
+      }
+    }, 60);
+
+    return () => clearInterval(interval);
+  }, [activeSlide, barsOpacity, deckPaused, isPaused, progressAnim, safeIndex, slides.length]);
+
+  const handleClose = useCallback(() => {
+    haptics.click();
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/');
+    }
+  }, [haptics]);
+
+  const goNext = useCallback(() => {
+    if (slides.length === 0) return;
+    if (safeIndex < slides.length - 1) {
       haptics.segmentTick();
+      setActiveIndex(safeIndex + 1);
+    } else {
+      handleClose();
+    }
+  }, [handleClose, haptics, safeIndex, slides.length]);
+
+  const goPrev = useCallback(() => {
+    if (safeIndex > 0) {
+      haptics.segmentTick();
+      setActiveIndex(safeIndex - 1);
+    }
+  }, [haptics, safeIndex]);
+
+  const handlePlayFullTrack = useCallback(
+    async (track: Track) => {
+      haptics.click();
+      didPlayNewTrackRef.current = true;
+      snippetRef.current.stopAndRelease();
+      await playTrack(track);
+      handleClose();
     },
-    [haptics, slideWidth]
+    [handleClose, haptics, playTrack]
   );
 
-  const handleShare = useCallback(async () => {
+  const handleOpenArtist = useCallback(
+    (artist: ArtistRef) => {
+      haptics.click();
+      if (!artist.id) return;
+      router.push({
+        pathname: '/artist/[id]',
+        params: { id: artist.id, name: artist.name },
+      });
+    },
+    [haptics]
+  );
+
+  const handleShareText = useCallback(async () => {
     if (!stats) return;
     haptics.click();
     const topTracksText = stats.topTracks
       .slice(0, 5)
       .map((item, idx) => `${idx + 1}. ${item.track.title} — ${item.track.artist}`)
       .join('\n');
-    const topGenreText = genres.slice(0, 3).map((g) => g.genre).join(', ');
-
+    const topGenreText = stats.topGenres.slice(0, 3).map((g) => g.genre).join(', ');
     const message = [
       `My Shorty Recap (${stats.periodLabel})`,
-      `${stats.totalListeningMinutes} mins • ${stats.totalPlays} plays • ${stats.uniqueArtists} artists`,
+      `${stats.totalListeningMinutes.toLocaleString()} mins • ${stats.totalPlays.toLocaleString()} plays • ${stats.uniqueArtists} artists`,
       topGenreText ? `Top Genres: ${topGenreText}` : '',
       topTracksText ? `\nTop Tracks:\n${topTracksText}` : '',
     ]
@@ -128,520 +363,379 @@ export default function RecapScreen() {
       .join('\n');
 
     try {
-      await Share.share({
-        title: `Shorty Recap (${stats.periodLabel})`,
-        message,
-      });
+      await Share.share({ title: `Shorty Recap (${stats.periodLabel})`, message });
     } catch {
-      // User dismissed share sheet.
+      // Dismissed
     }
-  }, [genres, haptics, stats]);
+  }, [haptics, stats]);
 
-  const handlePlayTrack = useCallback(
-    async (track: Track) => {
-      haptics.click();
-      await playTrack(track);
-    },
-    [haptics, playTrack]
+  const handleShareCard = useCallback(async () => {
+    if (!stats || sharing) return;
+    setSharing(true);
+    haptics.medium();
+    try {
+      const shareData = buildRecapShareData(stats, palette);
+      await shareRecapCardSvg(shareData);
+    } finally {
+      setSharing(false);
+    }
+  }, [haptics, palette, sharing, stats]);
+
+  // Gestures: Tap (30% prev / 70% next), Horizontal Swipe, Long Press (220ms pause), Swipe Down (dismiss)
+  const tapGesture = useMemo(
+    () =>
+      Gesture.Tap().onEnd((e) => {
+        if (deckPaused) return;
+        if (e.x < windowWidth * 0.3) {
+          runOnJS(goPrev)();
+        } else {
+          runOnJS(goNext)();
+        }
+      }),
+    [deckPaused, goNext, goPrev, windowWidth]
   );
 
-  const slideGradients = useMemo<Array<[string, string, string]>>(
-    () => [
-      [hexToRgba(palette.primary, 0.5), palette.surfaceContainer, palette.background],
-      [hexToRgba(palette.secondary, 0.45), '#1E1A2B', palette.background],
-      [hexToRgba(palette.tertiary, 0.45), '#17232A', palette.background],
-      [hexToRgba(palette.primary, 0.35), hexToRgba('#4C1D95', 0.4), palette.background],
-    ],
-    [palette]
+  const longPressGesture = useMemo(
+    () =>
+      Gesture.LongPress()
+        .minDuration(220)
+        .onStart(() => {
+          runOnJS(setIsPaused)(true);
+        })
+        .onFinalize(() => {
+          runOnJS(setIsPaused)(false);
+        }),
+    []
   );
 
-  const slideCount = 4;
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-20, 20])
+        .activeOffsetY([-10, 20])
+        .onUpdate((e) => {
+          if (deckPaused) return;
+          if (Math.abs(e.translationX) > Math.abs(e.translationY)) {
+            dragX.set(e.translationX * 0.42);
+            dragY.set(0);
+          } else if (e.translationY > 0) {
+            dragY.set(e.translationY);
+            dragX.set(0);
+          }
+        })
+        .onEnd((e) => {
+          if (deckPaused) {
+            dragX.set(withSpring(0));
+            dragY.set(withSpring(0));
+            return;
+          }
+          if (e.translationY > 110 || e.velocityY > 900) {
+            dragY.set(withTiming(420, { duration: 180 }));
+            runOnJS(handleClose)();
+            return;
+          }
+          if (e.translationX < -windowWidth * 0.22 || e.velocityX < -600) {
+            dragX.set(withSpring(0));
+            runOnJS(goNext)();
+            return;
+          }
+          if (e.translationX > windowWidth * 0.22 || e.velocityX > 600) {
+            dragX.set(withSpring(0));
+            runOnJS(goPrev)();
+            return;
+          }
+          dragX.set(withSpring(0));
+          dragY.set(withSpring(0));
+        }),
+    [deckPaused, dragX, dragY, goNext, goPrev, handleClose, windowWidth]
+  );
+
+  const composedGesture = useMemo(
+    () => Gesture.Race(panGesture, Gesture.Exclusive(longPressGesture, tapGesture)),
+    [longPressGesture, panGesture, tapGesture]
+  );
+
+  const rootSwipeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: dragY.value }],
+  }));
+
+  const barsFadeStyle = useAnimatedStyle(() => ({
+    opacity: barsOpacity.value,
+  }));
+
+  const activeProgressWidth = useAnimatedStyle(() => ({
+    width: `${Math.round(progressAnim.value * 100)}%`,
+  }));
+
+  const nowPlayingTrack = snippetPlayer.currentTrack ?? activeSlide?.previewTrack ?? null;
 
   return (
-    <View style={[styles.root, { backgroundColor: palette.background }]}>
-      <LinearGradient
-        colors={slideGradients[activeSlide] ?? slideGradients[0]}
-        start={{ x: 0.1, y: 0 }}
-        end={{ x: 0.9, y: 1 }}
-        style={StyleSheet.absoluteFill}
+    <Animated.View style={[styles.root, rootSwipeStyle]}>
+      <RecapMeshBackdrop
+        palette={palette}
+        reduceMotion={reduceMotion}
       />
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <RecapDotGrid color="#FFFFFF" opacity={0.07} spacing={24} />
+
+      <GestureDetector gesture={composedGesture}>
+        <View style={styles.stage}>
+          {loading ? (
+            <View style={styles.centerState}>
+              <YumaArcLoader size="lg" color={palette.accent} />
+              <Text style={styles.centerStateText}>Crafting your Recap…</Text>
+            </View>
+          ) : !stats || stats.totalPlays === 0 || !activeSlide ? (
+            <View style={styles.emptyWrap}>
+              <YumaGlassCard
+                borderRadius={Radius.segmentOuter}
+                backgroundColor="rgba(18,18,24,0.82)"
+                style={styles.emptyCard}
+              >
+                <Headphones size={42} color={palette.accent} />
+                <Text style={styles.emptyTitle}>Not enough plays yet</Text>
+                <Text style={styles.emptyDesc}>
+                  Listen to a few tracks on Shorty and your animated Recap story will appear here.
+                </Text>
+                <YumaPressable
+                  onPress={handleClose}
+                  style={[styles.emptyBtn, { backgroundColor: palette.accent }]}
+                >
+                  <Text style={styles.emptyBtnText}>Start Listening</Text>
+                </YumaPressable>
+              </YumaGlassCard>
+            </View>
+          ) : (
+            <RecapSlideView
+              key={`${periodDays}_${activeSlide.id}`}
+              slideId={activeSlide.id}
+              stats={stats}
+              palette={palette}
+              enter={enter}
+              exit={exit}
+              dragX={dragX}
+              reduceMotion={reduceMotion}
+              userName={activeAccount?.name ?? null}
+              userAvatarUrl={activeAccount?.avatarUrl ?? null}
+              sharing={sharing}
+              onPlayTrack={(t) => void handlePlayFullTrack(t)}
+              onOpenArtist={handleOpenArtist}
+              onPreviewTrack={(t) => snippetPlayer.playSnippet(t)}
+              onSelectPalette={(url) => {
+                void selectPaletteFromUrl(url);
+              }}
+              onSetAutoAdvancePaused={setDeckPaused}
+              onShareCard={() => void handleShareCard()}
+              onShareText={() => void handleShareText()}
+              onClose={handleClose}
+            />
+          )}
+        </View>
+      </GestureDetector>
+
+      {/* Top Overlay Chrome */}
+      <View
+        pointerEvents="box-none"
+        style={[styles.topChrome, { paddingTop: Math.max(insets.top, 10) + 6 }]}
+      >
         {/* Story Progress Bars */}
-        <View style={styles.progressRow}>
-          {Array.from({ length: slideCount }).map((_, idx) => (
+        {slides.length > 0 && !loading ? (
+          <Animated.View style={[styles.progressRow, barsFadeStyle]}>
+            {slides.map((s, idx) => {
+              const isPast = idx < safeIndex;
+              const isCurrent = idx === safeIndex;
+              return (
+                <View key={s.id} style={styles.progressTrack}>
+                  {isPast ? (
+                    <View style={[styles.progressFill, { width: '100%' }]} />
+                  ) : isCurrent ? (
+                    <Animated.View style={[styles.progressFill, activeProgressWidth]} />
+                  ) : null}
+                </View>
+              );
+            })}
+          </Animated.View>
+        ) : null}
+
+        {/* Floating Controls Row: Now Playing Pill + Mute + Close */}
+        <View style={styles.controlsRow}>
+          <View style={styles.nowPlayingPill}>
+            <Disc3 size={14} color={palette.accent} />
+            <Text numberOfLines={1} style={styles.nowPlayingText}>
+              {nowPlayingTrack ? nowPlayingTrack.title : stats?.periodLabel ?? 'Recap'}
+            </Text>
+          </View>
+
+          <View style={styles.rightControls}>
             <YumaPressable
-              key={idx}
-              onPress={() => goToSlide(idx)}
-              style={[
-                styles.progressBarTrack,
-                { backgroundColor: hexToRgba('#FFFFFF', 0.22) },
-              ]}
+              onPress={() => {
+                haptics.light();
+                snippetPlayer.toggleMute();
+              }}
+              style={styles.iconCircle}
+              accessibilityRole="button"
+              accessibilityLabel={snippetPlayer.isMuted ? 'Unmute preview' : 'Mute preview'}
             >
-              <View
+              {snippetPlayer.isMuted ? (
+                <VolumeX size={17} color="#FFFFFF" />
+              ) : (
+                <Volume2 size={17} color="#FFFFFF" />
+              )}
+            </YumaPressable>
+
+            <YumaPressable
+              onPress={handleClose}
+              style={styles.iconCircle}
+              accessibilityRole="button"
+              accessibilityLabel="Close Recap"
+            >
+              <X size={18} color="#FFFFFF" />
+            </YumaPressable>
+          </View>
+        </View>
+
+        {/* Compact Period Switcher Chips */}
+        <View style={styles.periodRow}>
+          {PERIOD_OPTIONS.map((opt) => {
+            const selected = periodDays === opt.days;
+            return (
+              <YumaPressable
+                key={opt.label}
+                onPress={() => {
+                  haptics.selection();
+                  if (opt.days !== periodDays) {
+                    setLoading(true);
+                    setPeriodDays(opt.days);
+                  }
+                }}
                 style={[
-                  styles.progressBarFill,
+                  styles.periodChip,
                   {
-                    width: idx <= activeSlide ? '100%' : '0%',
-                    backgroundColor: idx === activeSlide ? palette.primary : '#FFFFFF',
+                    backgroundColor: selected
+                      ? hexToRgba(palette.accent, 0.28)
+                      : 'rgba(255,255,255,0.08)',
+                    borderColor: selected
+                      ? palette.accent
+                      : 'rgba(255,255,255,0.14)',
                   },
                 ]}
-              />
-            </YumaPressable>
-          ))}
-        </View>
-
-        {/* Top Bar */}
-        <View style={styles.topBar}>
-          <YumaPressable
-            onPress={() => {
-              haptics.click();
-              if (router.canGoBack()) router.back();
-              else router.replace('/');
-            }}
-            style={[styles.iconButton, { backgroundColor: palette.glassBackground, borderColor: palette.glassBorder }]}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-          >
-            <ArrowLeft size={20} color={palette.onSurface} />
-          </YumaPressable>
-
-          <View style={styles.topCenter}>
-            <Text style={[styles.topTitle, { color: palette.onSurface }]}>Your Recap</Text>
-            <Text style={[styles.topSubtitle, { color: palette.onSurfaceVariant }]}>
-              {stats?.periodLabel ?? `${periodDays} Days`}
-            </Text>
-          </View>
-
-          <YumaPressable
-            onPress={handleShare}
-            disabled={!stats}
-            style={[
-              styles.sharePill,
-              {
-                backgroundColor: hexToRgba(palette.primary, 0.2),
-                borderColor: hexToRgba(palette.primary, 0.45),
-              },
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Share Recap"
-          >
-            <Share2 size={16} color={palette.primary} />
-            <Text style={[styles.sharePillText, { color: palette.primary }]}>Share</Text>
-          </YumaPressable>
-        </View>
-
-        {/* Period Toggle Chips */}
-        <View style={styles.chipRow}>
-          {PERIOD_OPTIONS.map((opt) => (
-            <YumaChip
-              key={opt.days}
-              label={opt.label}
-              selected={periodDays === opt.days}
-              onPress={() => {
-                haptics.selection();
-                setPeriodDays(opt.days);
-              }}
-            />
-          ))}
-        </View>
-
-        {loading ? (
-          <View style={styles.loadingWrap}>
-            <YumaArcLoader size="lg" color={palette.primary} />
-            <Text style={[styles.loadingText, { color: palette.onSurfaceVariant }]}>
-              Crafting your listening story...
-            </Text>
-          </View>
-        ) : !stats || stats.totalPlays === 0 ? (
-          <View style={styles.emptyWrap}>
-            <YumaGlassCard style={styles.emptyCard}>
-              <Headphones size={40} color={palette.primary} />
-              <Text style={[styles.emptyTitle, { color: palette.onSurface }]}>
-                Not enough plays yet
-              </Text>
-              <Text style={[styles.emptyDesc, { color: palette.onSurfaceVariant }]}>
-                Listen to a few tracks on Shorty and your personalized wrapped story will appear here.
-              </Text>
-              <YumaPressable
-                onPress={() => router.replace('/')}
-                style={[styles.exploreBtn, { backgroundColor: palette.primary }]}
               >
-                <Text style={[styles.exploreBtnText, { color: palette.onPrimary }]}>
-                  Start Listening
+                <Text
+                  style={[
+                    styles.periodChipText,
+                    { color: selected ? '#FFFFFF' : 'rgba(255,255,255,0.72)' },
+                  ]}
+                >
+                  {opt.label}
                 </Text>
               </YumaPressable>
-            </YumaGlassCard>
-          </View>
-        ) : (
-          <ScrollView
-            ref={pagerRef}
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            onMomentumScrollEnd={handleScrollEnd}
-            style={styles.pager}
-          >
-            {/* Slide 1: Overview */}
-            <View style={[styles.slide, { width: slideWidth }]}>
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.slideScroll}
-              >
-                <View style={styles.heroBadge}>
-                  <BarChart3 size={14} color={palette.primary} />
-                  <Text style={[styles.heroBadgeText, { color: palette.primary }]}>
-                    {stats.periodLabel} Wrapped
-                  </Text>
-                </View>
-
-                <Text style={[styles.heroLabel, { color: palette.onSurfaceVariant }]}>
-                  You spent
-                </Text>
-                <YumaRollingText
-                  text={String(stats.totalListeningMinutes)}
-                  style={[styles.heroNumber, { color: palette.onSurface }]}
-                />
-                <Text style={[styles.heroUnit, { color: palette.primary }]}>
-                  minutes listening
-                </Text>
-
-                <View style={styles.statGrid}>
-                  <YumaGlassCard style={styles.statTile}>
-                    <TrendingUp size={20} color={palette.primary} />
-                    <YumaRollingText
-                      text={String(stats.totalPlays)}
-                      style={[styles.statValue, { color: palette.onSurface }]}
-                    />
-                    <Text style={[styles.statLabel, { color: palette.onSurfaceVariant }]}>
-                      Total Plays
-                    </Text>
-                  </YumaGlassCard>
-
-                  <YumaGlassCard style={styles.statTile}>
-                    <Disc3 size={20} color={palette.secondary} />
-                    <YumaRollingText
-                      text={String(stats.uniqueTracks)}
-                      style={[styles.statValue, { color: palette.onSurface }]}
-                    />
-                    <Text style={[styles.statLabel, { color: palette.onSurfaceVariant }]}>
-                      Unique Tracks
-                    </Text>
-                  </YumaGlassCard>
-
-                  <YumaGlassCard style={styles.statTile}>
-                    <Mic2 size={20} color={palette.tertiary} />
-                    <YumaRollingText
-                      text={String(stats.uniqueArtists)}
-                      style={[styles.statValue, { color: palette.onSurface }]}
-                    />
-                    <Text style={[styles.statLabel, { color: palette.onSurfaceVariant }]}>
-                      Artists Explored
-                    </Text>
-                  </YumaGlassCard>
-                </View>
-
-                <YumaPressable
-                  onPress={() => goToSlide(1)}
-                  style={[styles.nextStoryBtn, { backgroundColor: hexToRgba(palette.primary, 0.18), borderColor: hexToRgba(palette.primary, 0.4) }]}
-                >
-                  <Text style={[styles.nextStoryText, { color: palette.primary }]}>
-                    Swipe or tap for Top 5 Tracks →
-                  </Text>
-                </YumaPressable>
-              </ScrollView>
-            </View>
-
-            {/* Slide 2: Top 5 Tracks */}
-            <View style={[styles.slide, { width: slideWidth }]}>
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.slideScroll}
-              >
-                <Text style={[styles.slideTitle, { color: palette.onSurface }]}>
-                  Top 5 Tracks
-                </Text>
-                <Text style={[styles.slideSub, { color: palette.onSurfaceVariant }]}>
-                  The songs you kept on repeat
-                </Text>
-
-                <View style={styles.rankList}>
-                  {stats.topTracks.slice(0, 5).map((item, idx) => (
-                    <YumaPressable
-                      key={item.track.id}
-                      onPress={() => void handlePlayTrack(item.track)}
-                    >
-                      <YumaGlassCard style={styles.rankCard}>
-                        <Text style={[styles.rankIndex, { color: palette.primary }]}>
-                          {idx + 1}
-                        </Text>
-                        {item.track.thumbnailUrl ? (
-                          <Image
-                            source={{ uri: item.track.thumbnailUrl }}
-                            style={styles.trackThumb}
-                            contentFit="cover"
-                          />
-                        ) : (
-                          <View style={[styles.trackThumb, { backgroundColor: palette.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' }]}>
-                            <Disc3 size={20} color={palette.primary} />
-                          </View>
-                        )}
-                        <View style={styles.rankTextWrap}>
-                          <Text numberOfLines={1} style={[styles.rankTitle, { color: palette.onSurface }]}>
-                            {item.track.title}
-                          </Text>
-                          <Text numberOfLines={1} style={[styles.rankSub, { color: palette.onSurfaceVariant }]}>
-                            {item.track.artist}
-                          </Text>
-                          <Text style={[styles.rankMeta, { color: palette.primary }]}>
-                            {item.playCount} plays • {formatMinutes(item.playTimeMs)}
-                          </Text>
-                        </View>
-                        <View style={[styles.playBadge, { backgroundColor: hexToRgba(palette.primary, 0.2) }]}>
-                          <Play size={14} color={palette.primary} fill={palette.primary} />
-                        </View>
-                      </YumaGlassCard>
-                    </YumaPressable>
-                  ))}
-                </View>
-              </ScrollView>
-            </View>
-
-            {/* Slide 3: Top 5 Artists */}
-            <View style={[styles.slide, { width: slideWidth }]}>
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.slideScroll}
-              >
-                <Text style={[styles.slideTitle, { color: palette.onSurface }]}>
-                  Top 5 Artists
-                </Text>
-                <Text style={[styles.slideSub, { color: palette.onSurfaceVariant }]}>
-                  Voices that defined your soundtrack
-                </Text>
-
-                <View style={styles.rankList}>
-                  {stats.topArtists.slice(0, 5).map((item, idx) => (
-                    <YumaGlassCard key={item.artist.id || item.artist.name} style={styles.rankCard}>
-                      <Text style={[styles.rankIndex, { color: palette.secondary }]}>
-                        {idx + 1}
-                      </Text>
-                      {item.artist.thumbnailUrl ? (
-                        <Image
-                          source={{ uri: item.artist.thumbnailUrl }}
-                          style={styles.artistAvatar}
-                          contentFit="cover"
-                        />
-                      ) : (
-                        <View style={[styles.artistAvatar, { backgroundColor: hexToRgba(palette.secondary, 0.2), alignItems: 'center', justifyContent: 'center' }]}>
-                          <Text style={[styles.avatarInitial, { color: palette.secondary }]}>
-                            {item.artist.name.slice(0, 1).toUpperCase()}
-                          </Text>
-                        </View>
-                      )}
-                      <View style={styles.rankTextWrap}>
-                        <Text numberOfLines={1} style={[styles.rankTitle, { color: palette.onSurface }]}>
-                          {item.artist.name}
-                        </Text>
-                        <Text style={[styles.rankMeta, { color: palette.secondary }]}>
-                          {item.playCount} plays • {formatMinutes(item.playTimeMs)}
-                        </Text>
-                      </View>
-                    </YumaGlassCard>
-                  ))}
-                </View>
-              </ScrollView>
-            </View>
-
-            {/* Slide 4: Top Genres & Albums */}
-            <View style={[styles.slide, { width: slideWidth }]}>
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.slideScroll}
-              >
-                <Text style={[styles.slideTitle, { color: palette.onSurface }]}>
-                  Top Genres & Aura
-                </Text>
-                <Text style={[styles.slideSub, { color: palette.onSurfaceVariant }]}>
-                  Enriched from your most-played artists
-                </Text>
-
-                <YumaGlassCard style={styles.genreCard}>
-                  {genres.length === 0 ? (
-                    <Text style={[styles.rankSub, { color: palette.onSurfaceVariant }]}>
-                      Play more artists to reveal your genre palette.
-                    </Text>
-                  ) : (
-                    <View style={styles.genreWrap}>
-                      {genres.map((g, i) => (
-                        <View
-                          key={g.genre}
-                          style={[
-                            styles.genrePill,
-                            {
-                              backgroundColor: hexToRgba(
-                                i === 0 ? palette.primary : i === 1 ? palette.secondary : palette.tertiary,
-                                i === 0 ? 0.28 : 0.16
-                              ),
-                              borderColor: hexToRgba(
-                                i === 0 ? palette.primary : palette.outline,
-                                0.35
-                              ),
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.genreText,
-                              {
-                                color: palette.onSurface,
-                                fontSize: i === 0 ? 17 : i < 3 ? 14.5 : 13,
-                              },
-                            ]}
-                          >
-                            {g.genre}
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
-                  )}
-                </YumaGlassCard>
-
-                {stats.topAlbums.length > 0 ? (
-                  <View style={styles.rankList}>
-                    <Text style={[styles.sectionMini, { color: palette.onSurface }]}>
-                      Top Albums
-                    </Text>
-                    {stats.topAlbums.slice(0, 3).map((album) => (
-                      <YumaGlassCard key={album.albumId} style={styles.rankCard}>
-                        {album.thumbnailUrl ? (
-                          <Image
-                            source={{ uri: album.thumbnailUrl }}
-                            style={styles.trackThumb}
-                            contentFit="cover"
-                          />
-                        ) : (
-                          <View style={[styles.trackThumb, { backgroundColor: palette.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' }]}>
-                            <Disc3 size={20} color={palette.primary} />
-                          </View>
-                        )}
-                        <View style={styles.rankTextWrap}>
-                          <Text numberOfLines={1} style={[styles.rankTitle, { color: palette.onSurface }]}>
-                            {album.title}
-                          </Text>
-                          <Text numberOfLines={1} style={[styles.rankSub, { color: palette.onSurfaceVariant }]}>
-                            {album.artist}
-                          </Text>
-                          <Text style={[styles.rankMeta, { color: palette.tertiary }]}>
-                            {formatMinutes(album.playTimeMs)} listened
-                          </Text>
-                        </View>
-                      </YumaGlassCard>
-                    ))}
-                  </View>
-                ) : null}
-
-                <YumaPressable
-                  onPress={handleShare}
-                  style={[styles.shareBigBtn, { backgroundColor: palette.primary }]}
-                >
-                  <Share2 size={18} color={palette.onPrimary} />
-                  <Text style={[styles.shareBigText, { color: palette.onPrimary }]}>
-                    Share Recap
-                  </Text>
-                </YumaPressable>
-              </ScrollView>
-            </View>
-          </ScrollView>
-        )}
-      </SafeAreaView>
-    </View>
+            );
+          })}
+        </View>
+      </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    backgroundColor: '#0A0A0E',
   },
-  safeArea: {
+  stage: {
     flex: 1,
+  },
+  topChrome: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: Spacing.md,
+    gap: 10,
   },
   progressRow: {
     flexDirection: 'row',
-    gap: 6,
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.xs,
+    gap: 4,
   },
-  progressBarTrack: {
+  progressTrack: {
     flex: 1,
-    height: 3.5,
-    borderRadius: Radius.pill,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.22)',
     overflow: 'hidden',
   },
-  progressBarFill: {
+  progressFill: {
     height: '100%',
-    borderRadius: Radius.pill,
+    borderRadius: 2,
+    backgroundColor: '#FFFFFF',
   },
-  topBar: {
+  controlsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    gap: Spacing.sm,
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  iconButton: {
-    width: 42,
-    height: 42,
-    borderRadius: Radius.sm,
-    borderWidth: 0.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topCenter: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  topTitle: {
-    fontFamily: FontFamily.bold,
-    fontSize: 17,
-  },
-  topSubtitle: {
-    fontFamily: FontFamily.regular,
-    fontSize: 12,
-  },
-  sharePill: {
+  nowPlayingPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
+    maxWidth: '66%',
     paddingHorizontal: 12,
-    height: 36,
+    height: 34,
     borderRadius: Radius.pill,
-    borderWidth: 0.5,
+    backgroundColor: 'rgba(0,0,0,0.42)',
+    borderWidth: 0.75,
+    borderColor: 'rgba(255,255,255,0.16)',
   },
-  sharePillText: {
+  nowPlayingText: {
     fontFamily: FontFamily.semibold,
-    fontSize: 12.5,
+    fontSize: 12,
+    color: '#FFFFFF',
   },
-  chipRow: {
+  rightControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  iconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(0,0,0,0.42)',
+    borderWidth: 0.75,
+    borderColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  periodRow: {
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    paddingBottom: Spacing.sm,
+    gap: 6,
   },
-  loadingWrap: {
+  periodChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: Radius.pill,
+    borderWidth: 0.75,
+  },
+  periodChipText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 11.5,
+  },
+  centerState: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.md,
   },
-  loadingText: {
+  centerStateText: {
     fontFamily: FontFamily.medium,
     fontSize: 14,
+    color: 'rgba(255,255,255,0.72)',
   },
   emptyWrap: {
     flex: 1,
-    paddingHorizontal: Spacing.lg,
     justifyContent: 'center',
+    paddingHorizontal: Spacing.lg,
   },
   emptyCard: {
     padding: Spacing.xl,
@@ -649,201 +743,29 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   emptyTitle: {
-    fontFamily: FontFamily.bold,
-    fontSize: 20,
+    fontFamily: FontFamily.extrabold,
+    fontSize: 22,
+    color: '#FFFFFF',
     textAlign: 'center',
   },
   emptyDesc: {
     fontFamily: FontFamily.regular,
     fontSize: 14,
     lineHeight: 20,
+    color: 'rgba(255,255,255,0.72)',
     textAlign: 'center',
   },
-  exploreBtn: {
-    paddingHorizontal: Spacing.lg,
+  emptyBtn: {
+    paddingHorizontal: Spacing.xl,
     height: 48,
     borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: Spacing.xs,
   },
-  exploreBtnText: {
-    fontFamily: FontFamily.bold,
+  emptyBtnText: {
+    fontFamily: FontFamily.extrabold,
     fontSize: 14,
-  },
-  pager: {
-    flex: 1,
-  },
-  slide: {
-    flex: 1,
-  },
-  slideScroll: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    paddingBottom: 160,
-    gap: Spacing.md,
-  },
-  heroBadge: {
-    flexDirection: 'row',
-    alignSelf: 'center',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: Radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  heroBadgeText: {
-    fontFamily: FontFamily.semibold,
-    fontSize: 12.5,
-  },
-  heroLabel: {
-    fontFamily: FontFamily.medium,
-    fontSize: 16,
-    textAlign: 'center',
-    marginTop: Spacing.lg,
-  },
-  heroNumber: {
-    fontFamily: FontFamily.extrabold,
-    fontSize: 64,
-    lineHeight: 72,
-    textAlign: 'center',
-    alignSelf: 'center',
-  },
-  heroUnit: {
-    fontFamily: FontFamily.bold,
-    fontSize: 20,
-    textAlign: 'center',
-    marginBottom: Spacing.lg,
-  },
-  statGrid: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  statTile: {
-    flex: 1,
-    padding: Spacing.md,
-    alignItems: 'center',
-    gap: 6,
-  },
-  statValue: {
-    fontFamily: FontFamily.extrabold,
-    fontSize: 24,
-  },
-  statLabel: {
-    fontFamily: FontFamily.medium,
-    fontSize: 11.5,
-    textAlign: 'center',
-  },
-  nextStoryBtn: {
-    marginTop: Spacing.lg,
-    height: 48,
-    borderRadius: Radius.pill,
-    borderWidth: 0.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  nextStoryText: {
-    fontFamily: FontFamily.semibold,
-    fontSize: 13.5,
-  },
-  slideTitle: {
-    fontFamily: FontFamily.extrabold,
-    fontSize: 28,
-    lineHeight: 34,
-  },
-  slideSub: {
-    fontFamily: FontFamily.regular,
-    fontSize: 14,
-    marginBottom: Spacing.xs,
-  },
-  rankList: {
-    gap: Spacing.sm,
-  },
-  rankCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: Spacing.sm + 4,
-    gap: Spacing.sm + 2,
-  },
-  rankIndex: {
-    fontFamily: FontFamily.extrabold,
-    fontSize: 20,
-    width: 24,
-    textAlign: 'center',
-  },
-  trackThumb: {
-    width: 52,
-    height: 52,
-    borderRadius: Radius.sm,
-  },
-  artistAvatar: {
-    width: 52,
-    height: 52,
-    borderRadius: Radius.pill,
-  },
-  avatarInitial: {
-    fontFamily: FontFamily.extrabold,
-    fontSize: 20,
-  },
-  rankTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  rankTitle: {
-    fontFamily: FontFamily.bold,
-    fontSize: 15,
-  },
-  rankSub: {
-    fontFamily: FontFamily.regular,
-    fontSize: 12.5,
-  },
-  rankMeta: {
-    fontFamily: FontFamily.semibold,
-    fontSize: 11.5,
-  },
-  playBadge: {
-    width: 34,
-    height: 34,
-    borderRadius: Radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  genreCard: {
-    padding: Spacing.lg,
-    minHeight: 140,
-    justifyContent: 'center',
-  },
-  genreWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-  },
-  genrePill: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: Radius.pill,
-    borderWidth: 0.75,
-  },
-  genreText: {
-    fontFamily: FontFamily.bold,
-  },
-  sectionMini: {
-    fontFamily: FontFamily.bold,
-    fontSize: 16,
-    marginTop: Spacing.sm,
-  },
-  shareBigBtn: {
-    height: Spacing.primaryActionHeight,
-    borderRadius: Radius.pill,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-    marginTop: Spacing.sm,
-  },
-  shareBigText: {
-    fontFamily: FontFamily.bold,
-    fontSize: 15,
+    color: '#0D0D10',
   },
 });

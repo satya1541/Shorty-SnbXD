@@ -44,6 +44,7 @@ import {
   type CommunityPlaylistCardItem,
   type HeroCarouselItem,
 } from '@/components/cards';
+import { RecapHomeEntryCard } from '@/components/recap/RecapHomeEntryCard';
 import {
   AnimatedHomeBackground,
   RevealOnAppear,
@@ -1276,6 +1277,9 @@ export default function HomeScreen() {
             </YumaGlassCard>
           </View>
         ) : null}
+
+        {/* Compact Recap Story Entry Card */}
+        {!isFilterActive ? <RecapHomeEntryCard /> : null}
 
         {/* Speed Dial (YumaPlayer SpeedDialSection.kt surface card + 3x3 paged grid) */}
         {!isFilterActive && speedDialItems.length > 0 ? (

@@ -138,6 +138,7 @@ function ShortyShell() {
           <Stack.Screen name="artist/[id]" />
           <Stack.Screen name="playlist/[id]" />
           <Stack.Screen name="recap" />
+          <Stack.Screen name="stats" />
           <Stack.Screen name="login" />
           <Stack.Screen name="settings/index" />
           <Stack.Screen name="settings/audiolab" />

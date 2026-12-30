@@ -75,6 +75,8 @@ function tagColor(tag: DebugLogTag, primary: string): string {
     case 'LIKE':
     case 'NETWORK':
       return '#FB923C';
+    case 'RECAP':
+      return '#F472B6';
   }
 }
 

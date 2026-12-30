@@ -1292,6 +1292,22 @@ export async function getHistory(
   }));
 }
 
+function computePeriodProgressPct(periodDays: number, nowMs: number): number {
+  const nowDate = new Date(nowMs);
+  let pct = 100;
+  if (periodDays === 30) {
+    const start = new Date(nowDate.getFullYear(), nowDate.getMonth(), 1).getTime();
+    const end = new Date(nowDate.getFullYear(), nowDate.getMonth() + 1, 1).getTime();
+    pct = ((nowMs - start) / Math.max(1, end - start)) * 100;
+  } else if (periodDays === 365) {
+    const start = new Date(nowDate.getFullYear(), 0, 1).getTime();
+    const end = new Date(nowDate.getFullYear() + 1, 0, 1).getTime();
+    pct = ((nowMs - start) / Math.max(1, end - start)) * 100;
+  }
+  if (!Number.isFinite(pct)) return 100;
+  return Math.max(0, Math.min(100, Math.round(pct * 10) / 10));
+}
+
 export async function getRecapStats(
   periodDays: number = 30,
   db?: SQLiteDatabase
@@ -1312,7 +1328,17 @@ export async function getRecapStats(
               ? 'This Year'
               : `Last ${periodDays} Days`;
 
-  const [totalsRow, topTrackRows, artistRows, albumRows] = await Promise.all([
+  const [
+    totalsRow,
+    allTimeRow,
+    firstTrackRow,
+    topTrackRows,
+    artistRows,
+    albumRows,
+    periodEvents,
+    newTracksCountRow,
+    newTrackRows,
+  ] = await Promise.all([
     conn.getFirstAsync<{
       total_ms: number | null;
       total_plays: number;
@@ -1323,6 +1349,23 @@ export async function getRecapStats(
               COUNT(DISTINCT song_id) AS unique_tracks
        FROM event
        WHERE timestamp > ? AND timestamp <= ?`,
+      [fromMs, nowMs]
+    ),
+    conn.getFirstAsync<{
+      joined_at_ms: number | null;
+      all_time_ms: number | null;
+    }>(
+      `SELECT MIN(CASE WHEN timestamp > 0 THEN timestamp END) AS joined_at_ms,
+              SUM(play_time_ms) AS all_time_ms
+       FROM event`
+    ),
+    conn.getFirstAsync<SongRow & { first_ts: number }>(
+      `SELECT s.*, e.timestamp AS first_ts
+       FROM event e
+       JOIN song s ON s.id = e.song_id
+       WHERE e.timestamp > ? AND e.timestamp <= ?
+       ORDER BY e.timestamp ASC, e.id ASC
+       LIMIT 1`,
       [fromMs, nowMs]
     ),
     conn.getAllAsync<SongRow & { play_time_ms: number; play_count: number }>(
@@ -1359,12 +1402,16 @@ export async function getRecapStats(
       artist: string;
       thumbnail_url: string | null;
       play_time_ms: number;
+      play_count: number;
+      preview_song_id: string | null;
     }>(
       `SELECT s.album_id AS album_id,
               COALESCE(a.title, s.album_name, 'Unknown Album') AS title,
               COALESCE(a.artist, s.artist) AS artist,
               COALESCE(a.thumbnail_url, s.thumbnail_url) AS thumbnail_url,
-              SUM(e.play_time_ms) AS play_time_ms
+              SUM(e.play_time_ms) AS play_time_ms,
+              COUNT(1) AS play_count,
+              MIN(s.id) AS preview_song_id
        FROM event e
        JOIN song s ON s.id = e.song_id
        LEFT JOIN album a ON a.id = s.album_id
@@ -1373,6 +1420,42 @@ export async function getRecapStats(
        GROUP BY s.album_id
        ORDER BY play_time_ms DESC
        LIMIT 15`,
+      [fromMs, nowMs]
+    ),
+    conn.getAllAsync<{
+      song_id: string;
+      timestamp: number;
+      play_time_ms: number;
+    }>(
+      `SELECT song_id, timestamp, play_time_ms
+       FROM event
+       WHERE timestamp > ? AND timestamp <= ?`,
+      [fromMs, nowMs]
+    ),
+    conn.getFirstAsync<{ cnt: number }>(
+      `SELECT COUNT(1) AS cnt
+       FROM (
+         SELECT song_id, MIN(timestamp) AS first_ts
+         FROM event
+         WHERE timestamp > 0
+         GROUP BY song_id
+         HAVING first_ts > ? AND first_ts <= ?
+       )`,
+      [fromMs, nowMs]
+    ),
+    conn.getAllAsync<SongRow>(
+      `SELECT s.*
+       FROM (
+         SELECT song_id, MIN(timestamp) AS first_ts
+         FROM event
+         WHERE timestamp > 0
+         GROUP BY song_id
+         HAVING first_ts > ? AND first_ts <= ?
+         ORDER BY first_ts DESC
+         LIMIT 12
+       ) d
+       JOIN song s ON s.id = d.song_id
+       ORDER BY d.first_ts DESC`,
       [fromMs, nowMs]
     ),
   ]);
@@ -1422,21 +1505,136 @@ export async function getRecapStats(
     }
   }
 
+  const weekdayMs = [0, 0, 0, 0, 0, 0, 0];
+  const hourlyMs = new Array<number>(24).fill(0);
+  const activeDayIndices = new Set<number>();
+  const dailySongCounts = new Map<string, { songId: string; plays: number; dayStartMs: number }>();
+
+  for (const ev of periodEvents) {
+    const ts = ev.timestamp;
+    if (!Number.isFinite(ts) || ts <= 0) continue;
+    const ms = Math.max(0, ev.play_time_ms || 0);
+    const d = new Date(ts);
+    const weekdayIdx = (d.getDay() + 6) % 7; // Monday=0 .. Sunday=6
+    weekdayMs[weekdayIdx] += ms;
+    hourlyMs[d.getHours()] += ms;
+
+    const year = d.getFullYear();
+    const month = d.getMonth();
+    const date = d.getDate();
+    const dayIndex = Math.floor(Date.UTC(year, month, date) / DAY_MS);
+    activeDayIndices.add(dayIndex);
+
+    if (ev.song_id) {
+      const key = `${ev.song_id}:${dayIndex}`;
+      const existing = dailySongCounts.get(key);
+      if (existing) {
+        existing.plays += 1;
+      } else {
+        dailySongCounts.set(key, {
+          songId: ev.song_id,
+          plays: 1,
+          dayStartMs: new Date(year, month, date).getTime(),
+        });
+      }
+    }
+  }
+
+  let longestStreakDays = 0;
+  if (activeDayIndices.size > 0) {
+    const sortedDays = Array.from(activeDayIndices).sort((a, b) => a - b);
+    let currentRun = 1;
+    longestStreakDays = 1;
+    for (let i = 1; i < sortedDays.length; i += 1) {
+      if (sortedDays[i] === sortedDays[i - 1] + 1) {
+        currentRun += 1;
+        if (currentRun > longestStreakDays) longestStreakDays = currentRun;
+      } else {
+        currentRun = 1;
+      }
+    }
+  }
+
+  let bestRepeat: { songId: string; plays: number; dayStartMs: number } | null = null;
+  for (const entry of dailySongCounts.values()) {
+    if (entry.plays < 2) continue;
+    if (
+      !bestRepeat ||
+      entry.plays > bestRepeat.plays ||
+      (entry.plays === bestRepeat.plays && entry.dayStartMs > bestRepeat.dayStartMs)
+    ) {
+      bestRepeat = entry;
+    }
+  }
+
+  const topTracks = topTrackRows.map((row) => ({
+    track: rowToTrack(row),
+    playTimeMs: row.play_time_ms,
+    playCount: row.play_count,
+  }));
+
+  const lookupTrackIds = new Set<string>();
+  const topTrackById = new Map(topTracks.map((t) => [t.track.id, t.track]));
+  for (const row of albumRows) {
+    if (row.preview_song_id && !topTrackById.has(row.preview_song_id)) {
+      lookupTrackIds.add(row.preview_song_id);
+    }
+  }
+  if (bestRepeat && !topTrackById.has(bestRepeat.songId)) {
+    lookupTrackIds.add(bestRepeat.songId);
+  }
+
+  const fetchedLookup = new Map<string, Track>();
+  if (lookupTrackIds.size > 0) {
+    const fetched = await getSongsByIds(Array.from(lookupTrackIds), conn);
+    for (const track of fetched) {
+      fetchedLookup.set(track.id, track);
+    }
+  }
+
+  const resolveTrack = (id: string | null | undefined): Track | null => {
+    if (!id) return null;
+    return topTrackById.get(id) ?? fetchedLookup.get(id) ?? null;
+  };
+
+  const repeatResolved = bestRepeat ? resolveTrack(bestRepeat.songId) : null;
+  const repeatTrack =
+    bestRepeat && repeatResolved
+      ? {
+          track: repeatResolved,
+          plays: bestRepeat.plays,
+          dayStartMs: bestRepeat.dayStartMs,
+        }
+      : null;
+
   const topArtists = Array.from(artistAgg.values())
     .sort((a, b) => b.playTimeMs - a.playTimeMs)
     .slice(0, 20);
 
+  const totalPlayTimeMs = totalsRow?.total_ms ?? 0;
+
   return {
     periodLabel,
-    totalListeningMinutes: Math.round((totalsRow?.total_ms ?? 0) / 60_000),
+    periodDays,
+    totalListeningMinutes: Math.round(totalPlayTimeMs / 60_000),
+    totalPlayTimeMs,
     totalPlays: totalsRow?.total_plays ?? 0,
     uniqueTracks: totalsRow?.unique_tracks ?? 0,
     uniqueArtists: artistAgg.size,
-    topTracks: topTrackRows.map((row) => ({
-      track: rowToTrack(row),
-      playTimeMs: row.play_time_ms,
-      playCount: row.play_count,
-    })),
+    joinedAtMs:
+      allTimeRow?.joined_at_ms && allTimeRow.joined_at_ms > 0 ? allTimeRow.joined_at_ms : null,
+    allTimePlayTimeMs: allTimeRow?.all_time_ms ?? 0,
+    monthProgressPct: computePeriodProgressPct(periodDays, nowMs),
+    firstTrack: firstTrackRow
+      ? { track: rowToTrack(firstTrackRow), timestamp: firstTrackRow.first_ts }
+      : null,
+    weekdayMs,
+    hourlyMs,
+    longestStreakDays,
+    repeatTrack,
+    newTracksCount: newTracksCountRow?.cnt ?? 0,
+    newTracks: newTrackRows.map(rowToTrack),
+    topTracks,
     topArtists,
     topAlbums: albumRows.map((row) => ({
       albumId: row.album_id,
@@ -1444,8 +1642,36 @@ export async function getRecapStats(
       artist: row.artist,
       thumbnailUrl: row.thumbnail_url,
       playTimeMs: row.play_time_ms,
+      playCount: row.play_count,
+      previewTrack: resolveTrack(row.preview_song_id),
     })),
     topGenres: [],
+  };
+}
+
+/**
+ * Ultra-lightweight single-query preview for the Home Recap entry card.
+ * Avoids running the full 8-query `getRecapStats` scan when the user is just on Home.
+ */
+export async function getRecapQuickPreview(
+  periodDays: number = 30,
+  db?: SQLiteDatabase
+): Promise<{ totalListeningMinutes: number; totalPlays: number }> {
+  const conn = await ensureDb(db);
+  const nowMs = Date.now();
+  const fromMs = periodDays <= 0 ? 0 : nowMs - DAY_MS * periodDays;
+  const row = await conn.getFirstAsync<{
+    total_ms: number | null;
+    total_plays: number;
+  }>(
+    `SELECT SUM(play_time_ms) AS total_ms, COUNT(1) AS total_plays
+     FROM event
+     WHERE timestamp > ? AND timestamp <= ?`,
+    [fromMs, nowMs]
+  );
+  return {
+    totalListeningMinutes: Math.round((row?.total_ms ?? 0) / 60_000),
+    totalPlays: row?.total_plays ?? 0,
   };
 }
 
@@ -1508,5 +1734,6 @@ export const songDao = {
   allSongs,
   localSongs,
   getHistory,
+  getRecapQuickPreview,
   getRecapStats,
 };

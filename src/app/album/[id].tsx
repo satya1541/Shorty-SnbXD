@@ -118,7 +118,7 @@ export default function AlbumDetailScreen() {
 
   const heroHeight = Math.round(Math.min(480, Math.max(390, windowWidth * 1.12)));
   const rawHeroUrl = album?.thumbnailUrl ?? null;
-  const heroImageUrl = rawHeroUrl ? upscaleThumbnailUrl(rawHeroUrl, 1440) ?? rawHeroUrl : null;
+  const heroImageUrl = rawHeroUrl ? upscaleThumbnailUrl(rawHeroUrl, 1200) ?? rawHeroUrl : null;
   const stickyStart = Math.max(120, heroHeight - 210);
   const stickyEnd = Math.max(stickyStart + 60, heroHeight - 115);
 

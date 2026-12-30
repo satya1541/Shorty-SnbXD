@@ -98,6 +98,8 @@ import {
 import { LyricStoryCardModal } from './LyricStoryCardModal';
 import { PlayerQueueSheet } from './PlayerQueueSheet';
 import { clampNumber, formatTime, getSponsorCategoryLabel } from './utils';
+import { YumaSkiaAmbientLayer } from './YumaSkiaAmbientLayer';
+import { YumaSkiaStardustBar } from './YumaSkiaStardustBar';
 import { YumaKaraokeView } from './YumaKaraokeView';
 
 interface SimpleViewToken {
@@ -236,9 +238,9 @@ const AmbientBackdrop = React.memo(function AmbientBackdrop({
   isExpanded?: boolean;
 }) {
   const { palette, appearance } = useTheme();
-  // Softly blurred 600px cover keeps the album artwork recognizable behind the player
-  // while staying cheap in GPU RAM with zero live blur-radius animation.
-  const blurArt = artworkUrl ? upscaleThumbnailUrl(artworkUrl, 600) ?? artworkUrl : null;
+  // Reuse the same 1200px URL already cached by the foreground carousel so
+  // skipping tracks renders the background artwork instantaneously (0 extra fetch).
+  const blurArt = artworkUrl ? upscaleThumbnailUrl(artworkUrl, 1200) ?? artworkUrl : null;
   const showCanvas = Boolean(
     canvasUrl &&
       appearance.canvasEnabled &&
@@ -282,6 +284,14 @@ const AmbientBackdrop = React.memo(function AmbientBackdrop({
           transition={0}
         />
       ) : null}
+
+      <YumaSkiaAmbientLayer
+        artworkUrl={blurArt}
+        isExpanded={isExpanded}
+        isPlaying={isPlaying}
+        reduceMotion={appearance.reduceMotion}
+        opacity={isLyricsOpen ? 0.44 : 0.34}
+      />
 
       {showCanvas && canvasUrl ? (
         <CanvasVideoLayer
@@ -767,35 +777,18 @@ function PlayerScrubberSection({
         }}
         {...scrubPanResponder.panHandlers}
       >
-        <View
-          pointerEvents="none"
-          style={[
-            styles.yumaTrackBg,
-            { backgroundColor: hexToRgba(palette.onSurface, 0.2) },
-          ]}
-        >
-          <Animated.View
-            style={[
-              styles.yumaTrackFill,
-              {
-                width: barWidth > 0 ? barWidth : '100%',
-                backgroundColor: hexToRgba(palette.primary, 0.52),
-              },
-              fillStyle,
-            ]}
-          >
-            {barWidth > 0
-              ? STARDUST_SPECS.map((spec, idx) => (
-                  <StardustDot key={idx} spec={spec} clock={clockSV} color={sparkColor} />
-                ))
-              : null}
-            <View
-              style={[
-                styles.yumaGlowTip,
-                { backgroundColor: '#FFFFFF' },
-              ]}
-            />
-          </Animated.View>
+        <View pointerEvents="none" style={{ width: '100%', height: 28, justifyContent: 'center' }}>
+          <YumaSkiaStardustBar
+            width={barWidth}
+            containerHeight={28}
+            ratioSV={ratioSV}
+            isInteracting={dragSec !== null}
+            isPlaying={isPlaying}
+            isExpanded={isExpanded}
+            reduceMotion={appearance.reduceMotion}
+            accentColor={palette.primary}
+            inactiveColor={hexToRgba(palette.onSurface, 0.2)}
+          />
         </View>
       </View>
 

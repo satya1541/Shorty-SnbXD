@@ -390,13 +390,33 @@ export interface ShazamMatch {
 
 export interface RecapStats {
   periodLabel: string;
+  periodDays?: number;
   totalListeningMinutes: number;
+  totalPlayTimeMs?: number;
   totalPlays: number;
   uniqueTracks: number;
   uniqueArtists: number;
+  joinedAtMs?: number | null;
+  allTimePlayTimeMs?: number;
+  monthProgressPct?: number;
+  firstTrack?: { track: Track; timestamp: number } | null;
+  weekdayMs?: number[];
+  hourlyMs?: number[];
+  longestStreakDays?: number;
+  repeatTrack?: { track: Track; plays: number; dayStartMs: number } | null;
+  newTracksCount?: number;
+  newTracks?: Track[];
   topTracks: Array<{ track: Track; playTimeMs: number; playCount: number }>;
   topArtists: Array<{ artist: ArtistRef; playTimeMs: number; playCount: number }>;
-  topAlbums: Array<{ albumId: string; title: string; artist: string; thumbnailUrl?: string | null; playTimeMs: number }>;
+  topAlbums: Array<{
+    albumId: string;
+    title: string;
+    artist: string;
+    thumbnailUrl?: string | null;
+    playTimeMs: number;
+    playCount?: number;
+    previewTrack?: Track | null;
+  }>;
   topGenres: Array<{ genre: string; count: number }>;
 }
 

@@ -497,6 +497,33 @@ export default function SettingsIndexScreen() {
             </YumaPressable>
           ) : null}
 
+          <YumaPressable
+            onPress={() => open('/stats' as Href)}
+            pressedScale={0.98}
+            accessibilityRole="button"
+            accessibilityLabel="Open Listening Stats"
+          >
+            <YumaGlassCard borderRadius={26} style={styles.accountCard}>
+              <View
+                style={[
+                  styles.avatarBox,
+                  { backgroundColor: hexToRgba(palette.secondary, 0.18) },
+                ]}
+              >
+                <BarChart3 size={22} color={palette.secondary} />
+              </View>
+              <View style={styles.accountTextWrap}>
+                <Text numberOfLines={1} style={[styles.accountName, { color: palette.onSurface }]}>
+                  Listening Stats
+                </Text>
+                <Text numberOfLines={1} style={[styles.accountSub, { color: palette.onSurfaceVariant }]}>
+                  Artist share, weekly activity & daily rhythm
+                </Text>
+              </View>
+              <ChevronRight size={20} color={palette.onSurfaceVariant} />
+            </YumaGlassCard>
+          </YumaPressable>
+
           {viewMode === 'grid' ? (
             <>
               <View style={styles.bentoSection}>

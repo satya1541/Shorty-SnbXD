@@ -77,6 +77,7 @@ export default function LibraryScreen() {
   const {
     currentTrack,
     isPlaying,
+    playTrack,
     playQueueList,
     openTrackActions,
   } = useAudio();
@@ -734,15 +735,13 @@ export default function LibraryScreen() {
               />
               {history.length > 0 ? (
                 <YumaGlassCard borderRadius={Radius.sheetList} style={styles.listCard}>
-                  {history.slice(0, 10).map((entry, idx) => (
+                  {history.slice(0, 10).map((entry) => (
                     <SongRow
                       key={`h_${entry.eventId}`}
                       track={entry.track}
                       isActive={currentTrack?.id === entry.track.id}
                       isPlaying={currentTrack?.id === entry.track.id && isPlaying}
-                      onPress={() =>
-                        void playQueueList(historyTracks, idx, 'History')
-                      }
+                      onPress={() => void playTrack(entry.track)}
                       onMenuPress={openTrackActions}
                     />
                   ))}

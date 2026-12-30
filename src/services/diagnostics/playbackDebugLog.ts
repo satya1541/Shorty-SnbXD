@@ -39,6 +39,7 @@ export type DebugLogTag =
   | 'LOCKSCREEN'
   | 'SEARCH'
   | 'LIKE'
+  | 'RECAP'
   | 'NETWORK'
   | 'FALLBACK'
   | 'ERROR';

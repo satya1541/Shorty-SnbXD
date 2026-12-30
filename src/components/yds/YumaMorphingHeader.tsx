@@ -106,7 +106,7 @@ export function YumaMorphingHeader({
       >
         {imageUrl ? (
           <Image
-            source={{ uri: upscaleThumbnailUrl(imageUrl, 1440) ?? imageUrl }}
+            source={{ uri: upscaleThumbnailUrl(imageUrl, 1200) ?? imageUrl }}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             transition={220}

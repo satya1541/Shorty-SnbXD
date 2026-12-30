@@ -4,14 +4,12 @@
  * `SheetMotionTokens.kt`, `YumaMotion.kt`, and `Type.kt`.
  */
 
-import { Doto_800ExtraBold } from '@expo-google-fonts/doto';
-import {
-  Poppins_400Regular,
-  Poppins_500Medium,
-  Poppins_600SemiBold,
-  Poppins_700Bold,
-  Poppins_800ExtraBold,
-} from '@expo-google-fonts/poppins';
+import { Doto_800ExtraBold } from '@expo-google-fonts/doto/800ExtraBold';
+import { Poppins_400Regular } from '@expo-google-fonts/poppins/400Regular';
+import { Poppins_500Medium } from '@expo-google-fonts/poppins/500Medium';
+import { Poppins_600SemiBold } from '@expo-google-fonts/poppins/600SemiBold';
+import { Poppins_700Bold } from '@expo-google-fonts/poppins/700Bold';
+import { Poppins_800ExtraBold } from '@expo-google-fonts/poppins/800ExtraBold';
 import type { TextStyle } from 'react-native';
 import type { WithSpringConfig } from 'react-native-reanimated';
 
