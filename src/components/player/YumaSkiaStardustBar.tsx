@@ -191,8 +191,6 @@ export interface YumaSkiaStardustBarProps {
   reduceMotion: boolean;
   accentColor: string;
   inactiveColor: string;
-  /** Optional crossfade/transition start fraction (0..1). Values >= 0.999 hide the marker. */
-  markerFraction?: number;
 }
 
 export function YumaSkiaStardustBar({
@@ -205,7 +203,6 @@ export function YumaSkiaStardustBar({
   reduceMotion,
   accentColor,
   inactiveColor,
-  markerFraction = 1,
 }: YumaSkiaStardustBarProps) {
   const [isAppActive, setIsAppActive] = useState(AppState.currentState === 'active');
 
@@ -282,23 +279,6 @@ export function YumaSkiaStardustBar({
 
   const gradientColors = useDerivedValue(() => computeGradientStops(rSV.value, gSV.value, bSV.value));
 
-  const markerFracClamped = Math.max(0, Math.min(1, markerFraction));
-  const markerStartSV = useSharedValue(markerFracClamped);
-  useEffect(() => {
-    if (reduceMotion) {
-      markerStartSV.value = markerFracClamped;
-      return;
-    }
-    markerStartSV.value = withTiming(markerFracClamped, {
-      duration: 220,
-      easing: Easing.linear,
-    });
-  }, [markerFracClamped, markerStartSV, reduceMotion]);
-
-  const markerX = useDerivedValue(() => width * markerStartSV.value, [width]);
-  const markerWidth = useDerivedValue(() => Math.max(0, width * (1 - markerStartSV.value)), [width]);
-  const markerColor = useDerivedValue(() => rgbString(rSV.value, gSV.value, bSV.value, 0.45));
-
   const tipX = useDerivedValue(() => {
     const fw = width * Math.max(0, Math.min(1, ratioSV.value));
     return Math.max(0, fw - trackHeightSV.value * 0.5);
@@ -323,16 +303,6 @@ export function YumaSkiaStardustBar({
         height={trackHeightSV}
         r={trackRadius}
         color={inactiveColor}
-      />
-
-      {/* Upcoming crossfade / transition tail highlight (matches Yuma PlayerProgressSlider.kt) */}
-      <RoundedRect
-        x={markerX}
-        y={trackTop}
-        width={markerWidth}
-        height={trackHeightSV}
-        r={trackRadius}
-        color={markerColor}
       />
 
       {/* Clipped active capsule with 3-stop gradient, 48 stars & two-layer glow tip */}
