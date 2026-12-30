@@ -5,6 +5,7 @@
  * WCAG contrast text selection, and deterministic cover color extraction.
  */
 
+import { extractArtworkColors as extractNativeArtworkColors } from '../../modules/shorty-native';
 import type { YumaPalette } from '@/types/music';
 
 export const DEFAULT_ACCENT_HEX = '#F6B0BB';
@@ -392,21 +393,12 @@ function setCachedColor(key: string, color: string): void {
   colorCache.set(key, color);
 }
 
-interface ShortyNativePaletteModule {
-  extractArtworkColors?: (
-    uri: string
-  ) => Promise<{ vibrant?: string; dominant?: string; muted?: string } | string | null>;
-}
-
 async function tryNativeColorExtraction(imageUrl: string): Promise<string | null> {
   try {
-    const expoGlobal = (globalThis as { expo?: { modules?: Record<string, unknown> } }).expo;
-    const native = expoGlobal?.modules?.ShortyNative as ShortyNativePaletteModule | undefined;
-    if (!native || typeof native.extractArtworkColors !== 'function') return null;
-    const result = await native.extractArtworkColors(imageUrl);
+    const result = await extractNativeArtworkColors(imageUrl);
     if (!result) return null;
     if (typeof result === 'string') return normalizeHex(result, FALLBACK_SEED_HEX);
-    const picked = result.vibrant ?? result.dominant ?? result.muted;
+    const picked = result.primary ?? result.vibrant ?? result.dominant ?? result.muted;
     return picked ? normalizeHex(picked, FALLBACK_SEED_HEX) : null;
   } catch {
     return null;

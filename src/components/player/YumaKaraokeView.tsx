@@ -1,3 +1,4 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   FileUp,
   Languages,
@@ -927,6 +928,40 @@ export function YumaKaraokeView({ onClose, onOpenShareCard }: YumaKaraokeViewPro
             })}
           </ScrollView>
         )}
+
+        {/* Top & bottom soft gradient edge fades so scrolling lyrics melt smoothly */}
+        <LinearGradient
+          pointerEvents="none"
+          colors={[
+            hexToRgba(palette.background, palette.isDark ? 0.62 : 0.72),
+            hexToRgba(palette.background, 0),
+          ]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 44,
+          }}
+        />
+        <LinearGradient
+          pointerEvents="none"
+          colors={[
+            hexToRgba(palette.background, 0),
+            hexToRgba(palette.background, palette.isDark ? 0.68 : 0.76),
+          ]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={{
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: 68,
+          }}
+        />
 
         {/* Resume Auto-Scroll Pill */}
         {userScrolling && currentLyrics?.synced ? (
