@@ -453,6 +453,53 @@ function parseSaavnBio(raw: unknown): string | null {
   };
 }
 
+export async function getTopArtists(): Promise<Artist[]> {
+  const url = buildSaavnUrl('social.getTopArtists', {});
+  const data = await fetchJsonWithTimeout<JsonRecord>(url, { headers: SAAVN_HEADERS }, 7_000);
+  const rawList = Array.isArray(data?.top_artists) ? data.top_artists : [];
+  const out: Artist[] = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as JsonRecord;
+    const id = typeof rec.artistid === 'string' ? rec.artistid.trim() : '';
+    const name = typeof rec.name === 'string' ? decodeHtmlEntities(cleanText(rec.name)) : '';
+    if (!id || !name) continue;
+    const thumb = upscaleThumbnailUrl(typeof rec.image === 'string' ? rec.image : null, 500);
+    out.push({
+      id,
+      name,
+      thumbnailUrl: thumb,
+      source: 'jiosaavn',
+    });
+  }
+  return out;
+}
+
+export async function getFeaturedPlaylistByToken(
+  token: string,
+  limit: number = 50
+): Promise<Playlist | null> {
+  const cleanToken = token.trim();
+  if (!cleanToken) return null;
+  const url = buildSaavnUrl('webapi.get', {
+    token: cleanToken,
+    type: 'playlist',
+    p: 1,
+    n: Math.max(1, Math.min(100, limit)),
+    includeMetaTags: 0,
+  });
+  const data = await fetchJsonWithTimeout<JsonRecord>(url, { headers: SAAVN_HEADERS }, 7_000);
+  if (!data) return null;
+
+  const list = Array.isArray(data.list) ? data.list : Array.isArray(data.songs) ? data.songs : [];
+  const songs = list
+    .map((s) => parseSaavnSongRaw(s)?.track ?? null)
+    .filter((x): x is Track => x !== null);
+  const playlist = parseSaavnPlaylistRaw(data);
+  if (!playlist) return null;
+  return { ...playlist, songCount: songs.length, songs };
+}
+
 export async function getPlaylistDetails(playlistId: string): Promise<Playlist | null> {
   const cleanId = playlistId.trim();
   if (!cleanId) return null;
@@ -556,6 +603,8 @@ export const JioSaavn = {
   getSongById,
   getAlbumDetails,
   getArtistDetails,
+  getTopArtists,
+  getFeaturedPlaylistByToken,
   getPlaylistDetails,
   getRecommendations,
   createRadioStation,

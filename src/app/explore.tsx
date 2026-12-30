@@ -27,12 +27,14 @@ import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import {
   InnerTube,
-  type InnerTubeChartsPage,
+  JioSaavn,
   type InnerTubeExplorePage,
 } from '@/services/api';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
+import type { Artist, Playlist } from '@/types/music';
 
 const BOTTOM_CLEARANCE = 168;
+const SAAVN_TOP_CHARTS_TOKEN = 'zlJfJYVuyjpxWb5,FqsjKg__';
 
 export default function ExploreScreen() {
   const insets = useSafeAreaInsets();
@@ -45,24 +47,29 @@ export default function ExploreScreen() {
   } = useAudio();
 
   const [explore, setExplore] = useState<InnerTubeExplorePage | null>(null);
-  const [charts, setCharts] = useState<InnerTubeChartsPage | null>(null);
+  const [chartsPlaylist, setChartsPlaylist] = useState<Playlist | null>(null);
+  const [topArtists, setTopArtists] = useState<Artist[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
-      const [exp, ch] = await Promise.all([
+      const [exp, ch, artists] = await Promise.all([
         InnerTube.explore(),
-        InnerTube.charts('US'),
+        JioSaavn.getFeaturedPlaylistByToken(SAAVN_TOP_CHARTS_TOKEN, 50),
+        JioSaavn.getTopArtists(),
       ]);
       setExplore(exp);
-      setCharts(ch);
+      setChartsPlaylist(ch);
+      setTopArtists(artists);
     } catch {
       // Keep UI responsive
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const chartSongs = chartsPlaylist?.songs ?? [];
 
   useEffect(() => {
     void loadData();
@@ -152,23 +159,23 @@ export default function ExploreScreen() {
           ) : null}
         </View>
 
-        {/* Top Charts Songs */}
+        {/* Top Charts Songs (Dynamic JioSaavn India Superhits Top 50) */}
         <View style={styles.sectionPadded}>
           <SectionHeader
             title="Top Charts"
-            subtitle="Trending tracks"
-            actionLabel={charts?.songs && charts.songs.length > 0 ? 'Play all' : undefined}
+            subtitle={chartsPlaylist?.name || 'India Superhits Top 50'}
+            actionLabel={chartSongs.length > 0 ? 'Play all' : undefined}
             onActionPress={
-              charts?.songs && charts.songs.length > 0
-                ? () => void playQueueList(charts.songs, 0, 'Top Charts')
+              chartSongs.length > 0
+                ? () => void playQueueList(chartSongs, 0, chartsPlaylist?.name || 'Top Charts')
                 : undefined
             }
           />
           {loading ? (
             <ShimmerSongRows count={6} />
-          ) : charts?.songs && charts.songs.length > 0 ? (
+          ) : chartSongs.length > 0 ? (
             <YumaGlassCard borderRadius={Radius.sheetList} style={styles.listCard}>
-              {charts.songs.slice(0, 15).map((track, idx) => (
+              {chartSongs.map((track, idx) => (
                 <SongRow
                   key={`ch_${track.id}_${idx}`}
                   track={track}
@@ -176,7 +183,7 @@ export default function ExploreScreen() {
                   showIndex
                   isActive={currentTrack?.id === track.id}
                   isPlaying={currentTrack?.id === track.id && isPlaying}
-                  onPress={() => void playQueueList(charts.songs, idx, 'Top Charts')}
+                  onPress={() => void playQueueList(chartSongs, idx, chartsPlaylist?.name || 'Top Charts')}
                   onMenuPress={openTrackActions}
                 />
               ))}
@@ -191,16 +198,16 @@ export default function ExploreScreen() {
           )}
         </View>
 
-        {/* Top Artists from Charts */}
-        {charts?.artists && charts.artists.length > 0 ? (
+        {/* Top Artists (Dynamic JioSaavn Top Artists) */}
+        {topArtists.length > 0 ? (
           <View style={styles.section}>
             <View style={styles.headerInset}>
-              <SectionHeader title="Top Artists" />
+              <SectionHeader title="Top Artists" subtitle="Popular on JioSaavn" />
             </View>
             <FlatList
               horizontal
-              data={charts.artists}
-              keyExtractor={(item) => `ca_${item.id}`}
+              data={topArtists}
+              keyExtractor={(item) => `ta_${item.id}`}
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.carouselContent}
               renderItem={({ item }) => (
@@ -213,7 +220,7 @@ export default function ExploreScreen() {
                   onPress={() =>
                     router.push({
                       pathname: '/artist/[id]',
-                      params: { id: item.id, source: item.source ?? 'youtube' },
+                      params: { id: item.id, source: 'jiosaavn' },
                     })
                   }
                 />
