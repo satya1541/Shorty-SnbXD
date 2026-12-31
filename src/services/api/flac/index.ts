@@ -628,7 +628,7 @@ async function resolveMonochrome(
               diag.matched = null;
               continue;
             }
-            if (requiresSession) {
+            if (requiresSession && probe.status === 401) {
               await clearMonochromeSession();
             }
             markServerAuthFailure(server.url, server.url === DEFAULT_MONOCHROME_URL);

@@ -946,6 +946,7 @@ export class QueueManager {
 
     const task = (async () => {
       try {
+        const isPureJioSaavnSeed = currentTrack.source === 'jiosaavn' && !currentTrack.youtubeId;
         const seedId = getSeedVideoId(currentTrack);
         const radioQueue = new YouTubeQueue(
           { videoId: seedId },
@@ -955,11 +956,13 @@ export class QueueManager {
         );
 
         let rawItems: Track[] = [];
-        try {
-          const status = await radioQueue.getInitialStatus();
-          rawItems = status.items;
-        } catch {
-          rawItems = [];
+        if (!isPureJioSaavnSeed) {
+          try {
+            const status = await radioQueue.getInitialStatus();
+            rawItems = status.items;
+          } catch {
+            rawItems = [];
+          }
         }
 
         // Cross-engine fallback for JioSaavn / non-YouTube seeds if InnerTube returned nothing.
@@ -1029,6 +1032,7 @@ export class QueueManager {
     this.emit();
 
     try {
+      const isPureJioSaavnSeed = currentTrack.source === 'jiosaavn' && !currentTrack.youtubeId;
       const seedId = getSeedVideoId(currentTrack);
       const radioQueue = new YouTubeQueue(
         { videoId: seedId },
@@ -1037,7 +1041,9 @@ export class QueueManager {
         this.apiDeps
       );
 
-      let radioStatus = await radioQueue.getInitialStatus();
+      let radioStatus = isPureJioSaavnSeed
+        ? { title: `${currentTrack.title} Radio`, items: [] as Track[], mediaItemIndex: 0 }
+        : await radioQueue.getInitialStatus();
       if (radioStatus.items.length === 0 && this.apiDeps.searchFallback) {
         const fallbackItems = await this.apiDeps.searchFallback(
           `${currentTrack.artist} ${currentTrack.title}`.trim()

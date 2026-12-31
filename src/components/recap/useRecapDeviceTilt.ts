@@ -70,7 +70,7 @@ export function useRecapDeviceTilt(
       try {
         const available = await DeviceMotion.isAvailableAsync();
         logPlaybackDebug('RECAP', `DeviceMotion available=${available}`);
-        if (!available || disposed) return;
+        if (!available || disposed || AppState.currentState !== 'active') return;
         DeviceMotion.setUpdateInterval(UPDATE_INTERVAL_MS);
         restBeta = Number.NaN;
         restGamma = Number.NaN;

@@ -423,6 +423,7 @@ export function AudioProvider({ children }: AudioProviderProps) {
   const preloadedSlotRef = useRef<PlayerSlot | null>(null);
   const preloadedStreamRef = useRef<StreamResult | null>(null);
   const preloadInFlightTrackIdRef = useRef<string | null>(null);
+  const preloadAttemptRef = useRef<{ key: string; at: number } | null>(null);
   const preloadGenerationRef = useRef(0);
   const crossfadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const enrichTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1309,6 +1310,24 @@ export function AudioProvider({ children }: AudioProviderProps) {
     // Non-blocking bounded-concurrency LRU prewarm for [next1, prev1, next2]
     // so Next, Previous, and rapid double-Next skips resolve instantly from cache.
     const nextIdx = queueManager.getNextIndex();
+    if (nextIdx === null) return;
+    const nextTrack = state.items[nextIdx];
+    if (!nextTrack || nextTrack.id === activeId) return;
+    if (
+      preloadedTrackIdRef.current === nextTrack.id ||
+      preloadInFlightTrackIdRef.current === nextTrack.id
+    ) {
+      return;
+    }
+
+    // Prevent spamming prewarmStreams & failed resolves every 250ms tick.
+    const attemptKey = `${activeId ?? ''}:${nextTrack.id}`;
+    const lastAttempt = preloadAttemptRef.current;
+    if (lastAttempt && lastAttempt.key === attemptKey && Date.now() - lastAttempt.at < 30_000) {
+      return;
+    }
+    preloadAttemptRef.current = { key: attemptKey, at: Date.now() };
+
     const prevIdx = queueManager.getPreviousIndex();
     const prewarmCandidates: Track[] = [];
     const seenPrewarmIds = new Set<string>();
@@ -1320,9 +1339,9 @@ export function AudioProvider({ children }: AudioProviderProps) {
       prewarmCandidates.push(candidate);
     };
 
-    if (nextIdx !== null) pushCandidate(state.items[nextIdx]);
+    pushCandidate(nextTrack);
     if (prevIdx !== null) pushCandidate(state.items[prevIdx]);
-    if (nextIdx !== null && state.playOrder.length > 0) {
+    if (state.playOrder.length > 0) {
       const nextPos = state.playOrder.indexOf(nextIdx);
       const next2OrderIdx = nextPos >= 0 ? nextPos + 1 : -1;
       if (next2OrderIdx >= 0 && next2OrderIdx < state.playOrder.length) {
@@ -1334,16 +1353,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
 
     if (prewarmCandidates.length > 0) {
       void prewarmStreams(prewarmCandidates, buildResolveOptions(), 2);
-    }
-
-    if (nextIdx === null) return;
-    const nextTrack = state.items[nextIdx];
-    if (!nextTrack || nextTrack.id === activeId) return;
-    if (
-      preloadedTrackIdRef.current === nextTrack.id ||
-      preloadInFlightTrackIdRef.current === nextTrack.id
-    ) {
-      return;
     }
 
     preloadInFlightTrackIdRef.current = nextTrack.id;
@@ -1524,9 +1533,16 @@ export function AudioProvider({ children }: AudioProviderProps) {
       didHandleFinishForTrackIdRef.current = null;
       const player = getActivePlayer();
       if (player) {
+        const reqId = loadRequestIdRef.current;
         lastSeekTargetRef.current = { sec: 0, until: Date.now() + 800 };
         sourceReplacedAtRef.current = Date.now();
         await player.seekTo(0).catch(() => {});
+        if (
+          reqId !== loadRequestIdRef.current ||
+          currentTrackRef.current?.id !== activeTrack.id
+        ) {
+          return;
+        }
         safePlay(player);
         setIsPlaying(true);
       }
@@ -1758,7 +1774,9 @@ export function AudioProvider({ children }: AudioProviderProps) {
             // On transient DNS/network drops, keep cached URL and avoid preferAac=true
             // blasting 10 InnerTube clients into an offline socket.
             flacEnabled: isTransientNetworkError ? buildResolveOptions().flacEnabled : false,
-            preferredQuality: 'very_high',
+            preferredQuality: isTransientNetworkError
+              ? playbackSettingsRef.current.streamingQuality
+              : 'very_high',
             bypassCache: !isTransientNetworkError,
             preferAac: !isTransientNetworkError,
             preferJioSaavn: true,

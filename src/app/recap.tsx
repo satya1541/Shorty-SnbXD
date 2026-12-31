@@ -12,7 +12,7 @@
  * - Respects `appearance.reduceMotion` and safe-area insets
  */
 
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import {
   Disc3,
   Headphones,
@@ -22,6 +22,7 @@ import {
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AppState,
   Share,
   StyleSheet,
   Text,
@@ -90,7 +91,10 @@ export default function RecapScreen() {
   const [palette, setPalette] = useState<RecapPalette>(FALLBACK_RECAP_PALETTE);
   const [isPaused, setIsPaused] = useState(false);
   const [deckPaused, setDeckPaused] = useState(false);
+  const [isScreenFocused, setIsScreenFocused] = useState(true);
+  const [isAppActive, setIsAppActive] = useState(AppState.currentState === 'active');
   const [sharing, setSharing] = useState(false);
+  const effectivelyPaused = isPaused || deckPaused || !isScreenFocused || !isAppActive;
 
   // Refs for safe AudioContext pause/resume across mount & unmount
   const isPlayingRef = useRef(isPlaying);
@@ -104,6 +108,29 @@ export default function RecapScreen() {
     togglePlayPauseRef.current = togglePlayPause;
     snippetRef.current = snippetPlayer;
   }, [isPlaying, snippetPlayer, togglePlayPause]);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsScreenFocused(true);
+      return () => {
+        setIsScreenFocused(false);
+        snippetRef.current.stopAndRelease();
+      };
+    }, [])
+  );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      const active = nextState === 'active';
+      setIsAppActive(active);
+      if (!active) {
+        snippetRef.current.stopAndRelease();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, []);
 
   // Pause main audio on mount if playing; release snippet & resume on unmount
   useEffect(() => {
@@ -267,8 +294,8 @@ export default function RecapScreen() {
   }, [activeSlide, progressAnim, safeIndex]);
 
   useEffect(() => {
-    if (!activeSlide || activeSlide.durationMs <= 0 || isPaused || deckPaused) {
-      if (isPaused || deckPaused) {
+    if (!activeSlide || activeSlide.durationMs <= 0 || effectivelyPaused) {
+      if (effectivelyPaused) {
         barsOpacity.set(withTiming(1, { duration: 160 }));
       }
       return;
@@ -294,7 +321,7 @@ export default function RecapScreen() {
     }, 60);
 
     return () => clearInterval(interval);
-  }, [activeSlide, barsOpacity, deckPaused, isPaused, progressAnim, safeIndex, slides.length]);
+  }, [activeSlide, barsOpacity, effectivelyPaused, progressAnim, safeIndex, slides.length]);
 
   const handleClose = useCallback(() => {
     haptics.click();

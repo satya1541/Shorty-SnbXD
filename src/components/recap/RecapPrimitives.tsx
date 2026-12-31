@@ -18,6 +18,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Sharing from 'expo-sharing';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AppState,
   Platform,
   Share,
   StyleSheet,
@@ -176,13 +177,23 @@ export function RecapMeshBackdrop({
   const internalClock = useSharedValue(0);
   const clock = phase ?? internalClock;
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [isAppActive, setIsAppActive] = useState(AppState.currentState === 'active');
   const meshEffect = useMemo(() => getMeshRuntimeEffect(), []);
 
   useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setIsAppActive(nextState === 'active');
+    });
+    return () => {
+      sub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
     if (phase) return;
-    if (reduceMotion) {
+    if (reduceMotion || !isAppActive) {
       cancelAnimation(internalClock);
-      internalClock.value = 0;
+      if (reduceMotion) internalClock.value = 0;
       return;
     }
     internalClock.value = 0;
@@ -194,7 +205,7 @@ export function RecapMeshBackdrop({
     return () => {
       cancelAnimation(internalClock);
     };
-  }, [internalClock, phase, reduceMotion]);
+  }, [internalClock, isAppActive, phase, reduceMotion]);
 
   const colorsFloat3 = useMemo(
     () => ({

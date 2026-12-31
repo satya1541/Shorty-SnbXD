@@ -599,19 +599,11 @@ function PlayerScrubberSection({
     ratioSV.value = withTiming(ratio, { duration: 220, easing: Easing.linear });
   }, [appearance.reduceMotion, dragSec, isExpanded, ratio, ratioSV]);
 
-  // Only shimmer stardust when the full player is open and playing.
+  // Old StardustDot fallback was replaced by `YumaSkiaStardustBar`, which runs its
+  // own 4-guard UI-thread clock. Cancel any leftover `clockSV` animation.
   useEffect(() => {
-    if (!isExpanded || !isPlaying || appearance.reduceMotion) {
-      cancelAnimation(clockSV);
-      return;
-    }
-    clockSV.value = withRepeat(
-      withTiming(1, { duration: 2800, easing: Easing.linear }),
-      -1,
-      false
-    );
-    return () => cancelAnimation(clockSV);
-  }, [appearance.reduceMotion, clockSV, isExpanded, isPlaying]);
+    cancelAnimation(clockSV);
+  }, [clockSV]);
 
   const measureTrack = useCallback(() => {
     trackRef.current?.measureInWindow((x, _y, width) => {

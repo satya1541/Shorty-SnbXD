@@ -144,6 +144,7 @@ async function resolveSnippetUrl(track: Track): Promise<string | null> {
 
 export function useRecapSnippetPlayer(): UseRecapSnippetPlayerResult {
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
+  const currentTrackRef = useRef<Track | null>(null);
   const [isMuted, setIsMuted] = useState(false);
 
   const isMutedRef = useRef(false);
@@ -295,6 +296,7 @@ export function useRecapSnippetPlayer(): UseRecapSnippetPlayerResult {
   const stopAndRelease = useCallback(() => {
     requestIdRef.current += 1;
     currentTrackIdRef.current = null;
+    currentTrackRef.current = null;
     if (mountedRef.current) {
       setCurrentTrack(null);
     }
@@ -331,6 +333,7 @@ export function useRecapSnippetPlayer(): UseRecapSnippetPlayerResult {
         const previous = activeSlotRef.current;
         activeSlotRef.current = null;
         currentTrackIdRef.current = null;
+        currentTrackRef.current = null;
         if (mountedRef.current) setCurrentTrack(null);
         fadeOutAndDispose(previous, FADE_OUT_MS);
         return;
@@ -338,6 +341,7 @@ export function useRecapSnippetPlayer(): UseRecapSnippetPlayerResult {
 
       if (isMutedRef.current) {
         currentTrackIdRef.current = track.id;
+        currentTrackRef.current = track;
         if (mountedRef.current) setCurrentTrack(track);
         return;
       }
@@ -351,6 +355,7 @@ export function useRecapSnippetPlayer(): UseRecapSnippetPlayerResult {
       const previous = activeSlotRef.current;
       activeSlotRef.current = null;
       currentTrackIdRef.current = track.id;
+      currentTrackRef.current = track;
       if (mountedRef.current) setCurrentTrack(track);
 
       // Crossfade out the previous player immediately (500ms).
@@ -475,12 +480,12 @@ export function useRecapSnippetPlayer(): UseRecapSnippetPlayerResult {
     }
 
     // Unmuting while on a slide: restart snippet softly.
-    const track = currentTrack;
+    const track = currentTrackRef.current;
     if (track) {
       currentTrackIdRef.current = null;
       playSnippet(track, DEFAULT_FADE_IN_MS);
     }
-  }, [currentTrack, fadeOutAndDispose, playSnippet]);
+  }, [fadeOutAndDispose, playSnippet]);
 
   // Guaranteed unmount cleanup.
   useEffect(() => {
