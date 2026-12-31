@@ -131,6 +131,7 @@ export default function StatsScreen() {
     const top = stats?.topArtists.slice(0, 5) ?? [];
     const totalMs = Math.max(1, top.reduce((sum, item) => sum + item.playTimeMs, 0));
     return top.map((item, idx) => ({
+      key: `${item.artist.id || item.artist.name}_${idx}`,
       name: item.artist.name,
       playTimeMs: item.playTimeMs,
       playCount: item.playCount,
@@ -278,7 +279,7 @@ export default function StatsScreen() {
                 <View style={styles.segmentTrack}>
                   {artistShare.map((item) => (
                     <View
-                      key={item.name}
+                      key={item.key}
                       style={{
                         flex: Math.max(0.05, item.playTimeMs),
                         backgroundColor: item.color,
@@ -290,7 +291,7 @@ export default function StatsScreen() {
 
                 <View style={styles.legendList}>
                   {artistShare.map((item) => (
-                    <View key={item.name} style={styles.legendRow}>
+                    <View key={item.key} style={styles.legendRow}>
                       <View style={[styles.legendDot, { backgroundColor: item.color }]} />
                       <Text
                         numberOfLines={1}

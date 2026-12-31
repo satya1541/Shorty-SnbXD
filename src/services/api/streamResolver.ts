@@ -1022,16 +1022,6 @@ export async function resolveStreamForTrack(
 }
 
 /**
- * Convenience helper resolving a music video stream for Video Mode / Fullscreen Video.
- */
-export async function resolveVideoStreamForTrack(
-  track: Track,
-  opts: Omit<ResolveStreamOptions, 'isVideo'> = {}
-): Promise<StreamResult | null> {
-  return resolveStreamForTrack(track, { ...opts, isVideo: true });
-}
-
-/**
  * Warms the LRU stream cache for a track in the background without blocking playback.
  * Safe to call fire-and-forget for Next / Previous queue items; deduplicates with active requests.
  */

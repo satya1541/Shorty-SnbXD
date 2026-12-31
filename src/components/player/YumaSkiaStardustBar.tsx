@@ -138,7 +138,7 @@ const SkiaStar = React.memo(function SkiaStar({
     const raw = (seed.normX + seed.vx * t) % 1;
     const nx = raw < 0 ? raw + 1 : raw;
     return nx * width;
-  }, [seed, width]);
+  });
 
   const cy = useDerivedValue(() => {
     const th = trackHeightSV.value;
@@ -147,12 +147,12 @@ const SkiaStar = React.memo(function SkiaStar({
     const raw = (seed.normY + seed.vy * t) % 1;
     const ny = raw < 0 ? raw + 1 : raw;
     return top + ny * th;
-  }, [containerHeight, seed]);
+  });
 
   const r = useDerivedValue(() => {
     const twinkle = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(seed.phase + seed.twinkleSpeed * timeSecSV.value));
     return 1.4 * seed.radiusScale * (0.85 + 0.25 * twinkle);
-  }, [seed]);
+  });
 
   const opacity = useDerivedValue(() => {
     const frac = Math.max(0, Math.min(1, ratioSV.value));
@@ -176,7 +176,7 @@ const SkiaStar = React.memo(function SkiaStar({
     const yFade = Math.max(0, Math.min(1, ny / 0.2)) * Math.max(0, Math.min(1, (1 - ny) / 0.2));
     const twinkle = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(seed.phase + seed.twinkleSpeed * t));
     return seed.alpha * 0.85 * particleReveal * leftFade * rightFade * yFade * twinkle;
-  }, [seed, width]);
+  });
 
   return <Circle cx={cx} cy={cy} r={r} color="#FFFFFF" opacity={opacity} />;
 });
@@ -267,24 +267,24 @@ export function YumaSkiaStardustBar({
     };
   }, [shouldAnimate, timeSecSV]);
 
-  const trackTop = useDerivedValue(() => (containerHeight - trackHeightSV.value) / 2, [containerHeight]);
+  const trackTop = useDerivedValue(() => (containerHeight - trackHeightSV.value) / 2);
   const trackRadius = useDerivedValue(() => trackHeightSV.value / 2);
-  const fillWidth = useDerivedValue(() => width * Math.max(0, Math.min(1, ratioSV.value)), [width]);
+  const fillWidth = useDerivedValue(() => width * Math.max(0, Math.min(1, ratioSV.value)));
 
   const capsuleClip = useDerivedValue(() => {
     const th = trackHeightSV.value;
     const top = (containerHeight - th) / 2;
     return rrect(rect(0, top, Math.max(0, width), th), th / 2, th / 2);
-  }, [containerHeight, width]);
+  });
 
   const gradientColors = useDerivedValue(() => computeGradientStops(rSV.value, gSV.value, bSV.value));
 
   const tipX = useDerivedValue(() => {
     const fw = width * Math.max(0, Math.min(1, ratioSV.value));
     return Math.max(0, fw - trackHeightSV.value * 0.5);
-  }, [width]);
+  });
 
-  const tipCenter = useDerivedValue(() => vec(tipX.value, containerHeight / 2), [containerHeight]);
+  const tipCenter = useDerivedValue(() => vec(tipX.value, containerHeight / 2));
   const glowRadius = useDerivedValue(() => trackHeightSV.value * 0.65);
   const coreRadius = useDerivedValue(() => trackHeightSV.value * 0.32);
   const tipOpacity = useDerivedValue(() => (fillWidth.value > 0.5 ? 1 : 0));

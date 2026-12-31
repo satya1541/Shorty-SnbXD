@@ -189,7 +189,7 @@ export const YumaSkiaAmbientLayer = React.memo(function YumaSkiaAmbientLayer({
       c2: colorVecs.c2,
       c3: colorVecs.c3,
     };
-  }, [colorVecs, size.h, size.w]);
+  });
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;

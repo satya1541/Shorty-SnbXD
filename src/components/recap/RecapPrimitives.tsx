@@ -235,7 +235,7 @@ export function RecapMeshBackdrop({
       c2: colorsFloat3.c2,
       c3: colorsFloat3.c3,
     };
-  }, [colorsFloat3, size.h, size.w]);
+  });
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
