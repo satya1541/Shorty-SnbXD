@@ -23,6 +23,7 @@ import {
   YumaSwitchRow,
 } from '@/components/yds';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 import type {
@@ -57,12 +58,16 @@ const BACKGROUND_STYLES: Array<{ value: HomeBackgroundStyle; label: string }> = 
 
 export default function AppearanceSettingsScreen() {
   const { palette, appearance, isDark, updateAppearance, resetAppearance, haptics } = useTheme();
+  const { isTablet, isLargeTablet } = useTabletLayout();
+  const tabletColumnStyle = isTablet
+    ? { maxWidth: isLargeTablet ? 760 : 680, width: '100%' as const, alignSelf: 'center' as const }
+    : null;
 
   return (
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <AnimatedHomeBackground variant={appearance.homeBackground} />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, tabletColumnStyle]}>
           <YumaPressable
             onPress={() => {
               haptics.click();
@@ -84,7 +89,7 @@ export default function AppearanceSettingsScreen() {
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, tabletColumnStyle]}
           showsVerticalScrollIndicator={false}
         >
           {/* Theme */}

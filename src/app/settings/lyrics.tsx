@@ -21,6 +21,7 @@ import {
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 
 const LYRICS_PROVIDERS: { name: string; type: string; rank: number; status: 'full' | 'partial' }[] = [
@@ -36,6 +37,10 @@ const LYRICS_PROVIDERS: { name: string; type: string; rank: number; status: 'ful
 export default function LyricsSettingsScreen() {
   const { palette, appearance, updateAppearance, haptics } = useTheme();
   const { updateLyricsOffset } = useAudio();
+  const { isTablet, isLargeTablet } = useTabletLayout();
+  const tabletColumnStyle = isTablet
+    ? { maxWidth: isLargeTablet ? 760 : 680, width: '100%' as const, alignSelf: 'center' as const }
+    : null;
 
   const offsetSeconds = appearance.lyricsOffsetMs / 1000;
 
@@ -43,7 +48,7 @@ export default function LyricsSettingsScreen() {
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <AnimatedHomeBackground variant={appearance.homeBackground} />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, tabletColumnStyle]}>
           <YumaPressable
             onPress={() => {
               haptics.click();
@@ -65,7 +70,7 @@ export default function LyricsSettingsScreen() {
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, tabletColumnStyle]}
           showsVerticalScrollIndicator={false}
         >
 

@@ -24,6 +24,7 @@ import {
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 import type { SponsorCategory } from '@/types/music';
@@ -39,6 +40,10 @@ const SPONSOR_CATEGORIES: { value: SponsorCategory; label: string }[] = [
 export default function PlaybackSettingsScreen() {
   const { palette, appearance, haptics } = useTheme();
   const { playbackSettings, updatePlaybackSettings } = useAudio();
+  const { isTablet, isLargeTablet } = useTabletLayout();
+  const tabletColumnStyle = isTablet
+    ? { maxWidth: isLargeTablet ? 760 : 680, width: '100%' as const, alignSelf: 'center' as const }
+    : null;
 
   const toggleSponsorCategory = useCallback(
     (category: SponsorCategory) => {
@@ -56,7 +61,7 @@ export default function PlaybackSettingsScreen() {
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <AnimatedHomeBackground variant={appearance.homeBackground} />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, tabletColumnStyle]}>
           <YumaPressable
             onPress={() => {
               haptics.click();
@@ -78,7 +83,7 @@ export default function PlaybackSettingsScreen() {
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, tabletColumnStyle]}
           showsVerticalScrollIndicator={false}
         >
           {/* Streaming Quality (Locked to Lossless / Raw) */}

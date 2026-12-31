@@ -37,6 +37,7 @@ import {
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { songDao } from '@/db';
 import { InnerTube, JioSaavn } from '@/services/api';
 import { upscaleThumbnailUrl } from '@/services/api/utils';
@@ -62,6 +63,7 @@ function normArtistName(raw?: string | null): string {
 export default function ArtistDetailScreen() {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
+  const { isTablet, isLargeTablet, contentMaxWidth, horizontalPadding } = useTabletLayout();
   const { id, name, source } = useLocalSearchParams<{
     id?: string;
     name?: string;
@@ -188,7 +190,20 @@ export default function ArtistDetailScreen() {
   }, [loadArtist]);
 
   const topSongs = useMemo<Track[]>(() => artist?.topSongs ?? [], [artist]);
-  const heroHeight = Math.round(Math.min(480, Math.max(390, windowWidth * 1.12)));
+  const heroHeight = isTablet
+    ? isLargeTablet
+      ? 460
+      : 430
+    : Math.round(Math.min(480, Math.max(390, windowWidth * 1.12)));
+  const tabletContainerStyle = isTablet
+    ? { maxWidth: contentMaxWidth, width: '100%' as const, alignSelf: 'center' as const }
+    : undefined;
+  const tabletPadStyle = isTablet ? { paddingHorizontal: horizontalPadding } : undefined;
+  const tabletHeroContentStyle = isTablet
+    ? { maxWidth: 680, width: '100%' as const, alignSelf: 'center' as const }
+    : undefined;
+  const albumCardSize = isTablet ? (isLargeTablet ? 188 : 172) : undefined;
+  const relatedArtistSize = isTablet ? (isLargeTablet ? 164 : 150) : undefined;
   const rawHeroUrl = artist?.bannerUrl ?? artist?.thumbnailUrl ?? null;
   const heroImageUrl = rawHeroUrl ? upscaleThumbnailUrl(rawHeroUrl, 1200) ?? rawHeroUrl : null;
   const stickyStart = Math.max(120, heroHeight - 210);
@@ -343,7 +358,7 @@ export default function ArtistDetailScreen() {
       >
         {/* Full-bleed Artist Hero Foreground */}
         <View style={[styles.heroForeground, { minHeight: heroHeight }]}>
-          <View style={styles.heroContent}>
+          <View style={[styles.heroContent, tabletHeroContentStyle]}>
             {loading && !artist ? (
               <>
                 <ShimmerBox width={220} height={32} borderRadius={10} />
@@ -396,9 +411,9 @@ export default function ArtistDetailScreen() {
           </View>
         </View>
 
-        <View style={styles.sections}>
+        <View style={[styles.sections, tabletContainerStyle]}>
           {/* Top Songs */}
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletPadStyle]}>
             <SectionHeader title="Top Songs" />
             {loading ? (
               <ShimmerSongRows count={5} />
@@ -429,7 +444,7 @@ export default function ArtistDetailScreen() {
           {/* Albums */}
           {artist?.albums && artist.albums.length > 0 ? (
             <View style={styles.section}>
-              <View style={styles.headerInset}>
+              <View style={[styles.headerInset, tabletPadStyle]}>
                 <SectionHeader title="Albums" />
               </View>
               <FlatList
@@ -437,13 +452,14 @@ export default function ArtistDetailScreen() {
                 data={artist.albums}
                 keyExtractor={(item) => `alb_${item.id}`}
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.carouselContent}
+                contentContainerStyle={[styles.carouselContent, tabletPadStyle]}
                 renderItem={({ item }) => (
                   <MediaCard
                     title={item.title}
                     subtitle={item.year ? String(item.year) : 'Album'}
                     imageUrl={item.thumbnailUrl}
                     kind="album"
+                    size={albumCardSize}
                     onPress={() =>
                       router.push({
                         pathname: '/album/[id]',
@@ -459,7 +475,7 @@ export default function ArtistDetailScreen() {
           {/* Singles */}
           {artist?.singles && artist.singles.length > 0 ? (
             <View style={styles.section}>
-              <View style={styles.headerInset}>
+              <View style={[styles.headerInset, tabletPadStyle]}>
                 <SectionHeader title="Singles & EPs" />
               </View>
               <FlatList
@@ -467,13 +483,14 @@ export default function ArtistDetailScreen() {
                 data={artist.singles}
                 keyExtractor={(item) => `sng_${item.id}`}
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.carouselContent}
+                contentContainerStyle={[styles.carouselContent, tabletPadStyle]}
                 renderItem={({ item }) => (
                   <MediaCard
                     title={item.title}
                     subtitle={item.year ? String(item.year) : 'Single'}
                     imageUrl={item.thumbnailUrl}
                     kind="album"
+                    size={albumCardSize}
                     onPress={() =>
                       router.push({
                         pathname: '/album/[id]',
@@ -489,7 +506,7 @@ export default function ArtistDetailScreen() {
           {/* Related Artists */}
           {artist?.relatedArtists && artist.relatedArtists.length > 0 ? (
             <View style={styles.section}>
-              <View style={styles.headerInset}>
+              <View style={[styles.headerInset, tabletPadStyle]}>
                 <SectionHeader title="Fans Also Like" />
               </View>
               <FlatList
@@ -497,7 +514,7 @@ export default function ArtistDetailScreen() {
                 data={artist.relatedArtists}
                 keyExtractor={(item) => `rel_${item.id}`}
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.carouselContent}
+                contentContainerStyle={[styles.carouselContent, tabletPadStyle]}
                 renderItem={({ item }) => (
                   <MediaCard
                     title={item.name}
@@ -505,6 +522,7 @@ export default function ArtistDetailScreen() {
                     imageUrl={item.thumbnailUrl}
                     kind="artist"
                     shape="round"
+                    size={relatedArtistSize}
                     onPress={() =>
                       router.push({
                         pathname: '/artist/[id]',
@@ -522,7 +540,7 @@ export default function ArtistDetailScreen() {
             const bio = artist?.description?.trim();
             if (!bio || bio === '[]' || bio === '{}') return null;
             return (
-              <View style={styles.sectionPadded}>
+              <View style={[styles.sectionPadded, tabletPadStyle]}>
                 <SectionHeader title="About" />
                 <YumaGlassCard borderRadius={Radius.segmentOuter} style={styles.bioCard}>
                   <Text style={[styles.bioText, { color: palette.onSurfaceVariant }]}>
@@ -538,7 +556,11 @@ export default function ArtistDetailScreen() {
       {/* Pinned sticky top bar (compact artist title fades in once scrolled past hero) */}
       <View
         pointerEvents="box-none"
-        style={[styles.stickyTopBar, { paddingTop: insets.top + Spacing.sm }]}
+        style={[
+          styles.stickyTopBar,
+          { paddingTop: insets.top + Spacing.sm },
+          isTablet ? { paddingHorizontal: horizontalPadding } : undefined,
+        ]}
       >
         <Animated.View
           pointerEvents="none"
@@ -548,7 +570,7 @@ export default function ArtistDetailScreen() {
             stickyBarBgStyle,
           ]}
         />
-        <View style={styles.topNavRow}>
+        <View style={[styles.topNavRow, tabletContainerStyle]}>
           <YumaPressable
             onPress={() => router.back()}
             style={styles.navBtn}

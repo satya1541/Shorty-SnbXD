@@ -3,7 +3,7 @@ const path = require('path');
 const { createRunOncePlugin, withDangerousMod } = require('expo/config-plugins');
 
 const PLUGIN_NAME = 'with-expo-audio-background-fix';
-const PLUGIN_VERSION = '2.1.0';
+const PLUGIN_VERSION = '2.2.0';
 
 function patchFile(filePath, applyPatch) {
   if (!fs.existsSync(filePath)) {
@@ -794,7 +794,77 @@ import java.net.URL`,
       if (currentPlayable !== playable) {
         return@launch
       }
-      val previousSession = mediaSession
+      val existingSession = mediaSession
+      val sessionPlayer = buildMetadataInjectingPlayer(playable, options).apply {
+        updateMetadata(metadata)
+      }
+      val session = if (existingSession != null) {
+        // Keep the exact same MediaSession instance and SessionToken alive across player swaps.
+        // Android 16 SystemUI tears down the expanded lock-screen card if the bound token is released.
+        existingSession.setPlayer(sessionPlayer)
+        existingSession
+      } else {
+        val created = MediaSession.Builder(context, sessionPlayer)
+          .setId(STABLE_SESSION_ID)
+          .setCallback(AudioMediaSessionCallback(this@AudioControlsService))
+          .build()
+        addSession(created)
+        mediaSession = created
+        created
+      }
+
+      sessionMetadataPlayer = sessionPlayer
+
+      val dur = playable.player.duration
+      if (dur > 0L && dur != C.TIME_UNSET) {
+        sessionPlayer.setDurationMs(dur)
+      }
+      sessionPlayer.refreshMetadataAndTimeline()
+      updateSessionCustomLayout(playable.player.isPlaying)
+      postOrStartForegroundNotification(startInForeground = true)
+      addPlayerListener(playable)
+    }
+  }`,
+        'AudioControlsService.kt setActivePlayableInternal clean'
+      );
+    } else if (!next.includes('isLiveStream = { options?.isLiveStream ?: playable.isLive }')) {
+      next = replaceOnce(
+        next,
+        `  private fun buildMetadataInjectingPlayer(
+    playable: LockScreenPlayable,
+    options: AudioLockScreenOptions?
+  ): MetadataInjectingPlayer = MetadataInjectingPlayer(
+    resolveSessionPlayer(playable, options),
+    supportsNext = { playable.supportsNextTrack },
+    supportsPrevious = { playable.supportsPreviousTrack },
+    onNext = { playable.nextTrack() },
+    onPrevious = { playable.previousTrack() }
+  )`,
+        `  private fun buildMetadataInjectingPlayer(
+    playable: LockScreenPlayable,
+    options: AudioLockScreenOptions?
+  ): MetadataInjectingPlayer = MetadataInjectingPlayer(
+    resolveSessionPlayer(playable, options),
+    supportsNext = { playable.supportsNextTrack },
+    supportsPrevious = { playable.supportsPreviousTrack },
+    onNext = { playable.nextTrack() },
+    onPrevious = { playable.previousTrack() },
+    isLiveStream = { options?.isLiveStream ?: playable.isLive }
+  ).apply {
+    val dur = playable.player.duration
+    if (dur > 0L && dur != C.TIME_UNSET) {
+      setDurationMs(dur)
+    }
+  }`,
+        'AudioControlsService.kt buildMetadataInjectingPlayer upgrade'
+      );
+    }
+
+    // Android 16: upgrade existing setActivePlayableInternal to keep one stable MediaSession instance & token
+    if (!next.includes('existingSession.setPlayer(sessionPlayer)')) {
+      next = replaceOnce(
+        next,
+        `      val previousSession = mediaSession
       val oldPlayableSession = playable.mediaSession
       val sessionPlayer = buildMetadataInjectingPlayer(playable, options).apply {
         updateMetadata(metadata)
@@ -834,41 +904,61 @@ import java.net.URL`,
 
       updateSessionCustomLayout(playable.player.isPlaying)
       postOrStartForegroundNotification(startInForeground = true)
-      addPlayerListener(playable)
-    }
-  }`,
-        'AudioControlsService.kt setActivePlayableInternal clean'
+      addPlayerListener(playable)`,
+        `      val existingSession = mediaSession
+      val sessionPlayer = buildMetadataInjectingPlayer(playable, options).apply {
+        updateMetadata(metadata)
+      }
+      val session = if (existingSession != null) {
+        // Keep the exact same MediaSession instance and SessionToken alive across player swaps.
+        // Android 16 SystemUI tears down the expanded lock-screen card if the bound token is released.
+        existingSession.setPlayer(sessionPlayer)
+        existingSession
+      } else {
+        val created = MediaSession.Builder(context, sessionPlayer)
+          .setId(STABLE_SESSION_ID)
+          .setCallback(AudioMediaSessionCallback(this@AudioControlsService))
+          .build()
+        addSession(created)
+        mediaSession = created
+        created
+      }
+
+      sessionMetadataPlayer = sessionPlayer
+
+      val dur = playable.player.duration
+      if (dur > 0L && dur != C.TIME_UNSET) {
+        sessionPlayer.setDurationMs(dur)
+      }
+      sessionPlayer.refreshMetadataAndTimeline()
+      updateSessionCustomLayout(playable.player.isPlaying)
+      postOrStartForegroundNotification(startInForeground = true)
+      addPlayerListener(playable)`,
+        'AudioControlsService.kt stable MediaSession reuse via setPlayer'
       );
-    } else if (!next.includes('isLiveStream = { options?.isLiveStream ?: playable.isLive }')) {
+    }
+
+    if (!next.includes('private const val STABLE_SESSION_ID =')) {
       next = replaceOnce(
         next,
-        `  private fun buildMetadataInjectingPlayer(
-    playable: LockScreenPlayable,
-    options: AudioLockScreenOptions?
-  ): MetadataInjectingPlayer = MetadataInjectingPlayer(
-    resolveSessionPlayer(playable, options),
-    supportsNext = { playable.supportsNextTrack },
-    supportsPrevious = { playable.supportsPreviousTrack },
-    onNext = { playable.nextTrack() },
-    onPrevious = { playable.previousTrack() }
-  )`,
-        `  private fun buildMetadataInjectingPlayer(
-    playable: LockScreenPlayable,
-    options: AudioLockScreenOptions?
-  ): MetadataInjectingPlayer = MetadataInjectingPlayer(
-    resolveSessionPlayer(playable, options),
-    supportsNext = { playable.supportsNextTrack },
-    supportsPrevious = { playable.supportsPreviousTrack },
-    onNext = { playable.nextTrack() },
-    onPrevious = { playable.previousTrack() },
-    isLiveStream = { options?.isLiveStream ?: playable.isLive }
-  ).apply {
-    val dur = playable.player.duration
-    if (dur > 0L && dur != C.TIME_UNSET) {
-      setDurationMs(dur)
+        `    private const val CHANNEL_ID = "expo_audio_channel"`,
+        `    private const val CHANNEL_ID = "expo_audio_channel"
+    private const val STABLE_SESSION_ID = "ExpoAudioLockScreenSession"`,
+        'AudioControlsService.kt STABLE_SESSION_ID constant'
+      );
     }
-  }`,
-        'AudioControlsService.kt buildMetadataInjectingPlayer upgrade'
+
+    // AudioControlsService owns the shared lock-screen MediaSession exclusively; never touch playable.mediaSession.
+    if (next.includes('    playable?.assignBasicMediaSession()\n    currentPlayable = null') ||
+        next.includes('    playable?.assignBasicMediaSession()\r\n    currentPlayable = null')) {
+      next = replaceOnce(
+        next,
+        `    clearArtwork()
+    playable?.assignBasicMediaSession()
+    currentPlayable = null`,
+        `    clearArtwork()
+    currentPlayable = null`,
+        'AudioControlsService.kt clearSessionInternal skip assignBasicMediaSession'
       );
     }
 

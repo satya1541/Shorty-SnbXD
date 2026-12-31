@@ -40,6 +40,7 @@ import { getDisplayAppVersion } from '@/constants/version';
 import { checkForApkUpdate } from '@/services/apkUpdate';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import {
   hydratePlaybackDebugEnabled,
   isPlaybackDebugEnabled,
@@ -127,6 +128,10 @@ type UpdateStatus =
 export default function SettingsIndexScreen() {
   const { palette, appearance, haptics } = useTheme();
   const { activeAccount, isSignedIn } = useAuth();
+  const { isTablet, isLargeTablet } = useTabletLayout();
+  const tabletColumnStyle = isTablet
+    ? { maxWidth: isLargeTablet ? 760 : 680, width: '100%' as const, alignSelf: 'center' as const }
+    : null;
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>('idle');
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
@@ -264,7 +269,7 @@ export default function SettingsIndexScreen() {
       <AnimatedHomeBackground variant={appearance.homeBackground} />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         {/* Header with List / Grid Bento Toggle (matches video 03:55–04:05) */}
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, tabletColumnStyle]}>
           <YumaPressable
             onPress={() => {
               haptics.click();
@@ -330,7 +335,7 @@ export default function SettingsIndexScreen() {
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, tabletColumnStyle]}
           showsVerticalScrollIndicator={false}
         >
           {/* Check for Updates Card (top of Settings) */}

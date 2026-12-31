@@ -26,6 +26,7 @@ import {
 } from '@/components/yds';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import {
   getLastYtmSyncSummary,
   performFullYtmSync,
@@ -66,6 +67,10 @@ function formatSyncTimestamp(timestamp: number): string {
 export default function IntegrationsSettingsScreen() {
   const { palette, appearance, haptics } = useTheme();
   const { activeAccount, isSignedIn, isGuest } = useAuth();
+  const { isTablet, isLargeTablet } = useTabletLayout();
+  const tabletColumnStyle = isTablet
+    ? { maxWidth: isLargeTablet ? 760 : 680, width: '100%' as const, alignSelf: 'center' as const }
+    : null;
 
   const [syncMode, setSyncMode] = useState<SyncMode>(null);
   const [syncProgress, setSyncProgress] = useState<YtmSyncProgress | null>(null);
@@ -198,7 +203,7 @@ export default function IntegrationsSettingsScreen() {
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <AnimatedHomeBackground variant={appearance.homeBackground} />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, tabletColumnStyle]}>
           <YumaPressable
             onPress={() => {
               haptics.click();
@@ -220,7 +225,7 @@ export default function IntegrationsSettingsScreen() {
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, tabletColumnStyle]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >

@@ -58,7 +58,6 @@ import Animated, {
   Easing,
   FadeInDown,
   interpolate,
-  type SharedValue,
   useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
@@ -67,6 +66,7 @@ import Animated, {
   withSequence,
   withSpring,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
@@ -76,12 +76,13 @@ import {
   LikeBurstOverlay,
   useBackdropRecession,
   useLikeBurst,
-  YumaPressable,
   YumaArcLoader,
+  YumaPressable,
   YumaRollingText,
 } from '@/components/yds';
 import { useAudio, useAudioProgress } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { upscaleThumbnailUrl } from '@/services/api/utils';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Motion, Radius, Spacing } from '@/theme/tokens';
@@ -95,9 +96,9 @@ import {
 import { LyricStoryCardModal } from './LyricStoryCardModal';
 import { PlayerQueueSheet } from './PlayerQueueSheet';
 import { clampNumber, formatTime, getSponsorCategoryLabel } from './utils';
+import { YumaKaraokeView } from './YumaKaraokeView';
 import { YumaSkiaAmbientLayer } from './YumaSkiaAmbientLayer';
 import { YumaSkiaStardustBar } from './YumaSkiaStardustBar';
-import { YumaKaraokeView } from './YumaKaraokeView';
 
 interface SimpleViewToken {
   item: unknown;
@@ -232,11 +233,11 @@ const AmbientBackdrop = React.memo(function AmbientBackdrop({
   const blurArt = artworkUrl ? upscaleThumbnailUrl(artworkUrl, 1200) ?? artworkUrl : null;
   const showCanvas = Boolean(
     canvasUrl &&
-      appearance.canvasEnabled &&
-      !appearance.reduceMotion &&
-      Platform.OS !== 'web' &&
-      !isLyricsOpen &&
-      isExpanded
+    appearance.canvasEnabled &&
+    !appearance.reduceMotion &&
+    Platform.OS !== 'web' &&
+    !isLyricsOpen &&
+    isExpanded
   );
 
   return (
@@ -296,16 +297,16 @@ const AmbientBackdrop = React.memo(function AmbientBackdrop({
         colors={
           showCanvas
             ? [
-                hexToRgba('#08080A', 0.32),
-                hexToRgba('#08080A', 0.18),
-                hexToRgba('#08080A', 0.58),
-                hexToRgba('#08080A', 0.86),
-              ]
+              hexToRgba('#08080A', 0.32),
+              hexToRgba('#08080A', 0.18),
+              hexToRgba('#08080A', 0.58),
+              hexToRgba('#08080A', 0.86),
+            ]
             : [
-                hexToRgba('#0A0A0C', isLyricsOpen ? 0.34 : 0.22),
-                hexToRgba('#0A0A0C', isLyricsOpen ? 0.28 : 0.16),
-                hexToRgba('#08080A', isLyricsOpen ? 0.56 : 0.56),
-              ]
+              hexToRgba('#0A0A0C', isLyricsOpen ? 0.34 : 0.22),
+              hexToRgba('#0A0A0C', isLyricsOpen ? 0.28 : 0.16),
+              hexToRgba('#08080A', isLyricsOpen ? 0.56 : 0.56),
+            ]
         }
         locations={showCanvas ? [0, 0.42, 0.68, 1] : [0, 0.5, 1]}
         style={StyleSheet.absoluteFill}
@@ -1366,7 +1367,37 @@ export function UnifiedPlayerSheet() {
   const hideMiniOnRoute = segments[0] === 'login';
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { isTablet, isLargeTablet, isTwoPane, isLandscape } = useTabletLayout();
   const { progress, setOpen } = useBackdropRecession();
+
+  const miniSideInset = isTablet
+    ? Math.max(Spacing.md, (windowWidth - (isLargeTablet ? 560 : 500)) / 2)
+    : Spacing.md;
+  const isSplitNowPlaying = isTablet && isTwoPane && isLandscape;
+  const isSplitLyrics = isTablet && isTwoPane;
+  const tabletStageMaxWidth = isSplitNowPlaying
+    ? isLargeTablet
+      ? 1120
+      : 960
+    : isTablet
+      ? isLargeTablet
+        ? 580
+        : 540
+      : undefined;
+  const tabletStageWidth =
+    isTablet && tabletStageMaxWidth !== undefined
+      ? Math.min(windowWidth, tabletStageMaxWidth)
+      : windowWidth;
+  const carouselSlideWidth = isSplitNowPlaying
+    ? Math.max(280, Math.floor((tabletStageWidth - Spacing.xl * 2) * 0.48))
+    : tabletStageWidth;
+  const splitLyricsMaxWidth = isLargeTablet ? 1120 : 960;
+  const splitLyricsWidth = Math.min(windowWidth, splitLyricsMaxWidth);
+  const lyricsArtSize = clampNumber(
+    Math.min(splitLyricsWidth * 0.34, windowHeight * 0.42),
+    200,
+    340
+  );
 
   const {
     currentTrack,
@@ -1545,14 +1576,14 @@ export function UnifiedPlayerSheet() {
 
     // Snap immediately on external track/queue changes so the previous cover never lingers
     // under the new song title during Next/Previous button presses (swipe drag animation is untouched).
-    syncCarouselOffset(currentIndex, windowWidth, false);
-  }, [currentIndex, currentTrack?.id, isExpanded, queue.length, syncCarouselOffset, windowWidth]);
+    syncCarouselOffset(currentIndex, carouselSlideWidth, false);
+  }, [carouselSlideWidth, currentIndex, currentTrack?.id, isExpanded, queue.length, syncCarouselOffset]);
 
   const handleCarouselLayout = useCallback(() => {
     const idx = currentIndexRef.current;
     const len = queueRef.current.length;
     if (idx >= 0 && idx < len) {
-      syncCarouselOffset(idx, windowWidthRef.current, false);
+      syncCarouselOffset(idx, carouselSlideWidthRef.current, false);
     }
   }, [syncCarouselOffset]);
 
@@ -1560,7 +1591,7 @@ export function UnifiedPlayerSheet() {
     const idx = currentIndexRef.current;
     const len = queueRef.current.length;
     if (idx >= 0 && idx < len) {
-      syncCarouselOffset(idx, windowWidthRef.current, false);
+      syncCarouselOffset(idx, carouselSlideWidthRef.current, false);
     }
   }, [syncCarouselOffset]);
 
@@ -1744,7 +1775,7 @@ export function UnifiedPlayerSheet() {
       const latestQueue = queueRef.current;
       const latestIndex = currentIndexRef.current;
       const latestTrackId = currentTrackIdRef.current;
-      const idx = Math.round(e.nativeEvent.contentOffset.x / Math.max(1, windowWidthRef.current));
+      const idx = Math.round(e.nativeEvent.contentOffset.x / Math.max(1, carouselSlideWidthRef.current));
       if (
         idx >= 0 &&
         idx < latestQueue.length &&
@@ -1808,6 +1839,12 @@ export function UnifiedPlayerSheet() {
   windowHeightRef.current = Math.max(400, physicalScreenHeight);
   const windowWidthRef = useRef(windowWidth);
   windowWidthRef.current = windowWidth;
+  const carouselSlideWidthRef = useRef(carouselSlideWidth);
+  const isTabletRef = useRef(isTablet);
+  useEffect(() => {
+    carouselSlideWidthRef.current = carouselSlideWidth;
+    isTabletRef.current = isTablet;
+  }, [carouselSlideWidth, isTablet]);
 
   // Rock-solid PanResponder for Mini-Player:
   // - Works reliably ABOVE pushed Stack screens (Settings, Album, Artist, Playlist)
@@ -1963,6 +2000,7 @@ export function UnifiedPlayerSheet() {
   const portalRef = useRef<ComponentRef<typeof View>>(null);
   const fullArtAnchorRef = useRef<ComponentRef<typeof View>>(null);
   const portalOriginYRef = useRef(0);
+  const portalOriginXRef = useRef(0);
   const [portalSize, setPortalSize] = useState({ width: windowWidth, height: Math.max(640, physicalScreenHeight) });
   const hideMiniOnRouteSV = useSharedValue(hideMiniOnRoute ? 1 : 0);
   useEffect(() => {
@@ -1973,16 +2011,18 @@ export function UnifiedPlayerSheet() {
     ? Math.max(insets.bottom, 10) + Spacing.navBarHeight + 16
     : Math.max(insets.bottom, 12) + 12;
   const miniBottomSV = useSharedValue(miniBottomPx);
+  const miniSideInsetSV = useSharedValue(miniSideInset);
   const miniTopSV = useSharedValue(Math.max(0, portalSize.height - miniBottomPx - MINI_HEIGHT));
-  const miniCxSV = useSharedValue(Spacing.md + 10.75 + MINI_ART_RING_SIZE / 2);
+  const miniCxSV = useSharedValue(miniSideInset + 10.75 + MINI_ART_RING_SIZE / 2);
   const miniCySV = useSharedValue(Math.max(0, portalSize.height - miniBottomPx - MINI_HEIGHT / 2));
 
   useEffect(() => {
     miniBottomSV.value = miniBottomPx;
+    miniSideInsetSV.value = miniSideInset;
     miniTopSV.value = Math.max(0, portalSize.height - miniBottomPx - MINI_HEIGHT);
-    miniCxSV.value = Spacing.md + 10.75 + MINI_ART_RING_SIZE / 2;
+    miniCxSV.value = miniSideInset + 10.75 + MINI_ART_RING_SIZE / 2;
     miniCySV.value = Math.max(0, portalSize.height - miniBottomPx - MINI_HEIGHT / 2);
-  }, [miniBottomPx, miniBottomSV, miniCxSV, miniCySV, miniTopSV, portalSize.height]);
+  }, [miniBottomPx, miniBottomSV, miniCxSV, miniCySV, miniSideInset, miniSideInsetSV, miniTopSV, portalSize.height]);
 
   const fullArtSizeFallback = clampNumber(windowWidth - Spacing.lg * 2, 260, 390);
   const fullArtDefaultCy = Math.max(insets.top, 12) + 64 + fullArtSizeFallback / 2 + 24;
@@ -1995,16 +2035,36 @@ export function UnifiedPlayerSheet() {
   const fullArtSizeSV = useSharedValue(fullArtSizeFallback);
   const portalHeightSV = useSharedValue(Math.max(640, physicalScreenHeight));
 
+  const artworkSize = useMemo(() => {
+    if (!isTablet) {
+      return clampNumber(windowWidth - Spacing.lg * 2, 260, 390);
+    }
+    if (isSplitNowPlaying) {
+      return clampNumber(
+        Math.min(carouselSlideWidth - Spacing.lg, windowHeight * 0.58),
+        260,
+        440
+      );
+    }
+    return clampNumber(
+      Math.min(tabletStageWidth - Spacing.lg * 2, windowHeight * 0.44),
+      280,
+      440
+    );
+  }, [carouselSlideWidth, isSplitNowPlaying, isTablet, tabletStageWidth, windowHeight, windowWidth]);
+
   useEffect(() => {
-    fullArtSizeSV.value = fullArtSizeFallback;
+    fullArtSizeSV.value = artworkSize;
     portalHeightSV.value = portalSize.height;
-  }, [fullArtSizeFallback, fullArtSizeSV, portalHeightSV, portalSize.height]);
+  }, [artworkSize, fullArtSizeSV, portalHeightSV, portalSize.height]);
 
   const measureFullArtAnchor = useCallback(() => {
     if (overlayTabRef.current !== 'none') return;
-    fullArtAnchorRef.current?.measureInWindow((_x, y, _w, h) => {
+    fullArtAnchorRef.current?.measureInWindow((x, y, w, h) => {
       if (h > 40) {
-        const cx = windowWidthRef.current / 2;
+        const cx = isTabletRef.current
+          ? x - portalOriginXRef.current + w / 2
+          : windowWidthRef.current / 2;
         const localCenterY = y - portalOriginYRef.current + h / 2;
         fullArtCxSV.value = cx;
         fullArtCySV.value = localCenterY;
@@ -2027,7 +2087,8 @@ export function UnifiedPlayerSheet() {
             : { width, height }
         );
       }
-      portalRef.current?.measureInWindow((_x, y) => {
+      portalRef.current?.measureInWindow((x, y) => {
+        portalOriginXRef.current = x;
         portalOriginYRef.current = y;
         measureFullArtAnchor();
       });
@@ -2211,8 +2272,8 @@ export function UnifiedPlayerSheet() {
       opacity: bgOpacity,
       top: interpolate(p, [0, 1], [miniTopSV.value, 0], 'clamp'),
       bottom: interpolate(p, [0, 1], [miniBottomSV.value, 0], 'clamp'),
-      left: interpolate(p, [0, 1], [Spacing.md, 0], 'clamp'),
-      right: interpolate(p, [0, 1], [Spacing.md, 0], 'clamp'),
+      left: interpolate(p, [0, 1], [miniSideInsetSV.value, 0], 'clamp'),
+      right: interpolate(p, [0, 1], [miniSideInsetSV.value, 0], 'clamp'),
       borderRadius: interpolate(p, [0, 0.3, 0.85, 1], [MINI_HEIGHT / 2, 32, 28, 0], 'clamp'),
     };
   });
@@ -2222,7 +2283,7 @@ export function UnifiedPlayerSheet() {
     const p = Math.min(1, Math.max(0, progress.value));
     return {
       transform: [
-        { translateX: -interpolate(p, [0, 1], [Spacing.md, 0], 'clamp') },
+        { translateX: -interpolate(p, [0, 1], [miniSideInsetSV.value, 0], 'clamp') },
         { translateY: -interpolate(p, [0, 1], [miniTopSV.value, 0], 'clamp') * 0.28 },
       ],
     };
@@ -2344,11 +2405,6 @@ export function UnifiedPlayerSheet() {
     };
   });
 
-  const artworkSize = useMemo(
-    () => clampNumber(windowWidth - Spacing.lg * 2, 260, 390),
-    [windowWidth]
-  );
-
   const carouselEntries = useMemo<CarouselEntry[]>(() => {
     const source = queue.length > 0 ? queue : currentTrack ? [currentTrack] : [];
     const counts = new Map<string, number>();
@@ -2363,18 +2419,18 @@ export function UnifiedPlayerSheet() {
 
   const artworkGetItemLayout = useCallback(
     (_data: ArrayLike<CarouselEntry> | null | undefined, index: number) => ({
-      length: windowWidth,
-      offset: windowWidth * index,
+      length: carouselSlideWidth,
+      offset: carouselSlideWidth * index,
       index,
     }),
-    [windowWidth]
+    [carouselSlideWidth]
   );
 
   const renderArtworkItem = useCallback(
     ({ item }: ListRenderItemInfo<CarouselEntry>) => (
       <ArtworkSlide
         item={item.track}
-        windowWidth={windowWidth}
+        windowWidth={carouselSlideWidth}
         artworkSize={artworkSize}
         surfaceColor={palette.surfaceContainerHigh}
         placeholderColor={palette.onSurfaceVariant}
@@ -2388,13 +2444,13 @@ export function UnifiedPlayerSheet() {
     [
       artBreathStyle,
       artworkSize,
+      carouselSlideWidth,
       currentTrack?.id,
       handleArtDoubleTap,
       handleArtSingleTap,
       likeBurst.triggerKey,
       palette.onSurfaceVariant,
       palette.surfaceContainerHigh,
-      windowWidth,
     ]
   );
 
@@ -2417,27 +2473,28 @@ export function UnifiedPlayerSheet() {
       {/* FLOATING MINI-PLAYER                                              */}
       {/* ================================================================= */}
       {!hideMiniOnRoute ? (
-      <Animated.View
-        pointerEvents={isExpanded ? 'none' : 'box-none'}
-        style={[
-          styles.miniWrapper,
-          { bottom: miniBottom },
-          miniContainerStyle,
-        ]}
-        {...miniPanResponder.panHandlers}
-      >
-        <Pressable
-          onPress={expandPlayer}
+        <Animated.View
+          pointerEvents={isExpanded ? 'none' : 'box-none'}
           style={[
-            styles.miniCapsule,
-            {
-              borderColor: palette.glassBorder,
-              shadowColor: '#000000',
-            },
+            styles.miniWrapper,
+            isTablet ? { left: miniSideInset, right: miniSideInset } : null,
+            { bottom: miniBottom },
+            miniContainerStyle,
           ]}
-          accessibilityRole="button"
-          accessibilityLabel={`Now playing ${currentTrack.title} by ${currentTrack.artist}. Tap to expand player.`}
+          {...miniPanResponder.panHandlers}
         >
+          <Pressable
+            onPress={expandPlayer}
+            style={[
+              styles.miniCapsule,
+              {
+                borderColor: palette.glassBorder,
+                shadowColor: '#000000',
+              },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={`Now playing ${currentTrack.title} by ${currentTrack.artist}. Tap to expand player.`}
+          >
             {useStaticBlur ? (
               <BlurView
                 intensity={isDark ? 42 : 52}
@@ -2510,8 +2567,8 @@ export function UnifiedPlayerSheet() {
               isBusy={isBusy}
               onPress={togglePlayPause}
             />
-        </Pressable>
-      </Animated.View>
+          </Pressable>
+        </Animated.View>
       ) : null}
 
       {/* ================================================================= */}
@@ -2578,131 +2635,369 @@ export function UnifiedPlayerSheet() {
             style={overlayTab === 'lyrics' ? null : playerQueueRecedeStyle}
             {...headerPanResponder.panHandlers}
           >
-            <Animated.View style={[styles.topArea, fullControlsMorphStyle]}>
-            {overlayTab === 'lyrics' ? (
-              <View style={styles.compactHeaderBar}>
-                <YumaPressable
-                  onPress={() => setOverlayTab('none')}
-                  style={styles.bareHeaderBtn}
-                  accessibilityLabel="Back to player"
-                >
-                  <ChevronDown size={25} color={palette.onSurface} />
-                </YumaPressable>
+            <Animated.View
+              style={[
+                styles.topArea,
+                isTablet
+                  ? {
+                    width: '100%',
+                    maxWidth: overlayTab === 'lyrics' && isSplitLyrics
+                      ? splitLyricsMaxWidth
+                      : tabletStageMaxWidth,
+                    alignSelf: 'center',
+                  }
+                  : null,
+                fullControlsMorphStyle,
+              ]}
+            >
+              {overlayTab === 'lyrics' ? (
+                <View style={styles.compactHeaderBar}>
+                  <YumaPressable
+                    onPress={() => setOverlayTab('none')}
+                    style={styles.bareHeaderBtn}
+                    accessibilityLabel="Back to player"
+                  >
+                    <ChevronDown size={25} color={palette.onSurface} />
+                  </YumaPressable>
 
-                <YumaPressable
-                  onPress={() => setOverlayTab('none')}
-                  style={styles.compactTrackRow}
-                  accessibilityRole="button"
-                >
-                  {currentTrack.thumbnailUrl ? (
-                    <Image
-                      source={{ uri: currentTrack.thumbnailUrl }}
-                      style={styles.compactThumb}
-                      contentFit="cover"
-                    />
-                  ) : (
-                    <View
-                      style={[
-                        styles.compactThumb,
-                        {
-                          backgroundColor: palette.surfaceContainerHigh,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        },
-                      ]}
-                    >
-                      <Music2 size={16} color={palette.onSurfaceVariant} />
+                  <YumaPressable
+                    onPress={() => setOverlayTab('none')}
+                    style={styles.compactTrackRow}
+                    accessibilityRole="button"
+                  >
+                    {currentTrack.thumbnailUrl ? (
+                      <Image
+                        source={{ uri: currentTrack.thumbnailUrl }}
+                        style={styles.compactThumb}
+                        contentFit="cover"
+                      />
+                    ) : (
+                      <View
+                        style={[
+                          styles.compactThumb,
+                          {
+                            backgroundColor: palette.surfaceContainerHigh,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          },
+                        ]}
+                      >
+                        <Music2 size={16} color={palette.onSurfaceVariant} />
+                      </View>
+                    )}
+                    <View style={styles.compactTrackMeta}>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.compactTrackTitle, { color: palette.onSurface }]}
+                      >
+                        {currentTrack.title}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.compactTrackArtist,
+                          { color: hexToRgba(palette.onSurface, 0.72) },
+                        ]}
+                      >
+                        {currentTrack.artist}
+                      </Text>
                     </View>
-                  )}
-                  <View style={styles.compactTrackMeta}>
+                  </YumaPressable>
+
+                  <YumaPressable
+                    onPress={() => {
+                      haptics.click();
+                      openTrackActions(currentTrack);
+                    }}
+                    style={styles.bareHeaderBtn}
+                    accessibilityLabel="Track actions"
+                  >
+                    <MoreVertical size={21} color={palette.onSurface} />
+                  </YumaPressable>
+                </View>
+              ) : (
+                <Animated.View style={[styles.topBar, chromeFadeStyle]}>
+                  <YumaPressable
+                    onPress={collapsePlayer}
+                    style={styles.bareHeaderBtn}
+                    accessibilityLabel="Collapse player"
+                  >
+                    <ChevronDown size={26} color={palette.onSurface} />
+                  </YumaPressable>
+
+                  <View style={styles.topCenter}>
                     <Text
                       numberOfLines={1}
-                      style={[styles.compactTrackTitle, { color: palette.onSurface }]}
+                      style={[styles.topNowPlayingLabel, { color: palette.onSurface }]}
                     >
-                      {currentTrack.title}
+                      Now Playing
                     </Text>
                     <Text
                       numberOfLines={1}
-                      style={[
-                        styles.compactTrackArtist,
-                        { color: hexToRgba(palette.onSurface, 0.72) },
-                      ]}
+                      style={[styles.topSubtitle, { color: hexToRgba(palette.onSurface, 0.78) }]}
                     >
-                      {currentTrack.artist}
+                      {queueTitle || currentTrack.albumName || currentTrack.title}
                     </Text>
                   </View>
-                </YumaPressable>
 
-                <YumaPressable
-                  onPress={() => {
-                    haptics.click();
-                    openTrackActions(currentTrack);
-                  }}
-                  style={styles.bareHeaderBtn}
-                  accessibilityLabel="Track actions"
-                >
-                  <MoreVertical size={21} color={palette.onSurface} />
-                </YumaPressable>
-              </View>
-            ) : (
-              <Animated.View style={[styles.topBar, chromeFadeStyle]}>
-                <YumaPressable
-                  onPress={collapsePlayer}
-                  style={styles.bareHeaderBtn}
-                  accessibilityLabel="Collapse player"
-                >
-                  <ChevronDown size={26} color={palette.onSurface} />
-                </YumaPressable>
-
-                <View style={styles.topCenter}>
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.topNowPlayingLabel, { color: palette.onSurface }]}
+                  <YumaPressable
+                    onPress={() => {
+                      haptics.click();
+                      openTrackActions(currentTrack);
+                    }}
+                    style={styles.bareHeaderBtn}
+                    accessibilityLabel="Track actions"
                   >
-                    Now Playing
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.topSubtitle, { color: hexToRgba(palette.onSurface, 0.78) }]}
-                  >
-                    {queueTitle || currentTrack.albumName || currentTrack.title}
-                  </Text>
-                </View>
-
-                <YumaPressable
-                  onPress={() => {
-                    haptics.click();
-                    openTrackActions(currentTrack);
-                  }}
-                  style={styles.bareHeaderBtn}
-                  accessibilityLabel="Track actions"
-                >
-                  <MoreVertical size={22} color={palette.onSurface} />
-                </YumaPressable>
-              </Animated.View>
-            )}
+                    <MoreVertical size={22} color={palette.onSurface} />
+                  </YumaPressable>
+                </Animated.View>
+              )}
             </Animated.View>
           </Animated.View>
 
           {/* Expandable Overlay Content OR Main Player Stage */}
           {overlayTab === 'lyrics' ? (
-            <View style={{ flex: 1 }}>
-              <YumaKaraokeView
-                onClose={() => setOverlayTab('none')}
-                onOpenShareCard={() => setShareCardOpen(true)}
-              />
-            </View>
+            isSplitLyrics ? (
+              <View
+                style={[
+                  styles.tabletSplitLyricsRow,
+                  { maxWidth: splitLyricsMaxWidth },
+                ]}
+              >
+                <View style={styles.tabletSplitLyricsLeft}>
+                  <View
+                    style={[
+                      styles.artFrame,
+                      {
+                        width: lyricsArtSize,
+                        height: lyricsArtSize,
+                        borderRadius: Radius.sheetList,
+                        backgroundColor: palette.surfaceContainerHigh,
+                      },
+                    ]}
+                  >
+                    {currentTrack.thumbnailUrl ? (
+                      <Image
+                        source={{
+                          uri:
+                            upscaleThumbnailUrl(currentTrack.thumbnailUrl, 1200) ??
+                            currentTrack.thumbnailUrl,
+                        }}
+                        recyclingKey={currentTrack.id}
+                        cachePolicy="memory-disk"
+                        style={styles.artImage}
+                        contentFit="cover"
+                        transition={Platform.OS === 'android' ? 0 : 180}
+                      />
+                    ) : (
+                      <View style={styles.artPlaceholder}>
+                        <Music2 size={56} color={palette.onSurfaceVariant} />
+                      </View>
+                    )}
+                  </View>
+
+                  <View style={styles.tabletSplitMeta}>
+                    <View style={styles.infoTextCol}>
+                      {appearance.scrollingTextEnabled ? (
+                        <SongTitleText text={currentTrack.title} color={palette.onSurface} />
+                      ) : (
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.songTitle, { color: palette.onSurface }]}
+                        >
+                          {currentTrack.title}
+                        </Text>
+                      )}
+                      <YumaPressable
+                        onPress={handleArtistPress}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open artist ${currentTrack.artist}`}
+                        style={{ alignSelf: 'flex-start', maxWidth: '100%' }}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.songArtist,
+                            { color: hexToRgba(palette.onSurface, 0.78) },
+                          ]}
+                        >
+                          {currentTrack.artist}
+                        </Text>
+                      </YumaPressable>
+                    </View>
+
+                    <YumaPressable
+                      onPress={handleLikeWithBurst}
+                      style={styles.bareHeartBtn}
+                      accessibilityLabel={currentTrack.liked ? 'Unlike' : 'Like'}
+                    >
+                      <Heart
+                        size={24}
+                        color={
+                          currentTrack.liked ? '#FF2D55' : hexToRgba(palette.onSurface, 0.85)
+                        }
+                        fill={currentTrack.liked ? '#FF2D55' : 'transparent'}
+                      />
+                    </YumaPressable>
+                  </View>
+
+                  <View style={{ width: '100%' }}>
+                    <PlayerScrubberSection
+                      isExpanded={isExpanded}
+                      trackId={currentTrack.id}
+                      trackDurationSec={currentTrack.durationSec}
+                    />
+                  </View>
+
+                  <View style={styles.tabletSplitTransportRow}>
+                    <YumaPressable
+                      onPress={() => {
+                        haptics.selection();
+                        setShuffle(!shuffle);
+                      }}
+                      style={styles.transportOuterBtn}
+                      accessibilityLabel={shuffle ? 'Disable shuffle' : 'Enable shuffle'}
+                    >
+                      <Shuffle
+                        size={20}
+                        color={shuffle ? palette.primary : hexToRgba(palette.onSurface, 0.65)}
+                      />
+                      {shuffle ? (
+                        <View
+                          style={[styles.activeDot, { backgroundColor: palette.primary }]}
+                        />
+                      ) : null}
+                    </YumaPressable>
+
+                    <YumaPressable
+                      onPress={() => {
+                        haptics.light();
+                        skipPrevious();
+                      }}
+                      style={styles.transportSkipBtn}
+                      accessibilityLabel="Previous track"
+                    >
+                      <SkipBack
+                        size={26}
+                        color={palette.onSurface}
+                        fill={palette.onSurface}
+                      />
+                    </YumaPressable>
+
+                    <YumaPressable
+                      onPress={() => {
+                        haptics.medium();
+                        togglePlayPause();
+                      }}
+                      style={[
+                        styles.lyricsPlayCircle,
+                        { backgroundColor: palette.primary },
+                      ]}
+                      accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+                    >
+                      {isBusy ? (
+                        <BufferingArcRing color={palette.onPrimary} />
+                      ) : isPlaying ? (
+                        <Pause
+                          size={26}
+                          color={palette.onPrimary}
+                          fill={palette.onPrimary}
+                        />
+                      ) : (
+                        <Play
+                          size={26}
+                          color={palette.onPrimary}
+                          fill={palette.onPrimary}
+                          style={{ marginLeft: 3 }}
+                        />
+                      )}
+                    </YumaPressable>
+
+                    <YumaPressable
+                      onPress={() => {
+                        haptics.light();
+                        skipNext();
+                      }}
+                      style={styles.transportSkipBtn}
+                      accessibilityLabel="Next track"
+                    >
+                      <SkipForward
+                        size={26}
+                        color={palette.onSurface}
+                        fill={palette.onSurface}
+                      />
+                    </YumaPressable>
+
+                    <YumaPressable
+                      onPress={() => {
+                        haptics.selection();
+                        cycleRepeatMode();
+                      }}
+                      style={styles.transportOuterBtn}
+                      accessibilityLabel={`Repeat mode ${repeatMode}`}
+                    >
+                      {repeatMode === 'one' ? (
+                        <Repeat1 size={20} color={palette.primary} />
+                      ) : (
+                        <Repeat
+                          size={20}
+                          color={
+                            repeatMode === 'all'
+                              ? palette.primary
+                              : hexToRgba(palette.onSurface, 0.65)
+                          }
+                        />
+                      )}
+                      {repeatMode !== 'off' ? (
+                        <View
+                          style={[styles.activeDot, { backgroundColor: palette.primary }]}
+                        />
+                      ) : null}
+                    </YumaPressable>
+                  </View>
+                </View>
+
+                <View style={styles.tabletSplitLyricsRight}>
+                  <YumaKaraokeView
+                    onClose={() => setOverlayTab('none')}
+                    onOpenShareCard={() => setShareCardOpen(true)}
+                  />
+                </View>
+              </View>
+            ) : (
+              <View style={{ flex: 1 }}>
+                <YumaKaraokeView
+                  onClose={() => setOverlayTab('none')}
+                  onOpenShareCard={() => setShareCardOpen(true)}
+                />
+              </View>
+            )
           ) : (
             <Animated.View
               pointerEvents={overlayTab === 'queue' ? 'none' : 'auto'}
-              style={[styles.mainStage, playerQueueRecedeStyle]}
+              style={[
+                styles.mainStage,
+                isTablet
+                  ? {
+                    width: '100%',
+                    maxWidth: tabletStageMaxWidth,
+                    alignSelf: 'center',
+                  }
+                  : null,
+                isSplitNowPlaying ? styles.tabletMainStageRow : null,
+                playerQueueRecedeStyle,
+              ]}
               {...stagePanResponder.panHandlers}
             >
               {/* Swipeable Album Art Carousel */}
               <Animated.View
                 ref={fullArtAnchorRef}
                 onLayout={measureFullArtAnchor}
-                style={[styles.carouselWrap, carouselMorphHandoffStyle]}
+                style={[
+                  styles.carouselWrap,
+                  isSplitNowPlaying ? { width: carouselSlideWidth } : null,
+                  carouselMorphHandoffStyle,
+                ]}
               >
                 <FlatList
                   ref={carouselRef}
@@ -2732,181 +3027,285 @@ export function UnifiedPlayerSheet() {
                 />
               </Animated.View>
 
-              {/* Single-Line Inline Lyrics Strip RIGHT ABOVE Song Title (respects inlineLyrics toggle) */}
-              {appearance.inlineLyrics ? (
+              <View
+                style={
+                  isSplitNowPlaying ? styles.tabletControlsCol : styles.mobileControlsCol
+                }
+              >
+
+                {/* Single-Line Inline Lyrics Strip RIGHT ABOVE Song Title (respects inlineLyrics toggle) */}
+                {appearance.inlineLyrics ? (
+                  <Animated.View style={chromeFadeStyle}>
+                    <Animated.View style={[styles.inlineLyricsWrap, fullControlsMorphStyle]}>
+                      <InlineLyricsStrip
+                        active={isExpanded && overlayTab === 'none'}
+                        onPress={() => {
+                          haptics.click();
+                          setOverlayTab('lyrics');
+                        }}
+                      />
+                    </Animated.View>
+                  </Animated.View>
+                ) : null}
+
+                {/* Song Info + Outlined Heart */}
                 <Animated.View style={chromeFadeStyle}>
-                  <Animated.View style={[styles.inlineLyricsWrap, fullControlsMorphStyle]}>
-                    <InlineLyricsStrip
-                      active={isExpanded && overlayTab === 'none'}
+                  <Animated.View style={[styles.infoSection, fullControlsMorphStyle]}>
+                    <View style={styles.infoTextCol}>
+                      {appearance.scrollingTextEnabled ? (
+                        <SongTitleText text={currentTrack.title} color={palette.onSurface} />
+                      ) : (
+                        <Text numberOfLines={1} style={[styles.songTitle, { color: palette.onSurface }]}>
+                          {currentTrack.title}
+                        </Text>
+                      )}
+                      <YumaPressable
+                        onPress={handleArtistPress}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open artist ${currentTrack.artist}`}
+                        style={{ alignSelf: 'flex-start', maxWidth: '100%' }}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.songArtist, { color: hexToRgba(palette.onSurface, 0.78) }]}
+                        >
+                          {currentTrack.artist}
+                        </Text>
+                      </YumaPressable>
+                    </View>
+
+                    <YumaPressable
+                      onPress={handleLikeWithBurst}
+                      style={styles.bareHeartBtn}
+                      accessibilityLabel={currentTrack.liked ? 'Unlike' : 'Like'}
+                    >
+                      <Heart
+                        size={24}
+                        color={currentTrack.liked ? '#FF2D55' : hexToRgba(palette.onSurface, 0.85)}
+                        fill={currentTrack.liked ? '#FF2D55' : 'transparent'}
+                      />
+                    </YumaPressable>
+                  </Animated.View>
+                </Animated.View>
+
+                {/* SponsorBlock Auto-Skip Pill */}
+                {activeSponsorSkip ? (
+                  <Animated.View
+                    style={[
+                      styles.sponsorPill,
+                      {
+                        backgroundColor: hexToRgba(palette.primaryContainer, 0.92),
+                        borderColor: hexToRgba(palette.primary, 0.45),
+                      },
+                      sponsorStyle,
+                    ]}
+                  >
+                    <FastForward size={14} color={palette.primary} />
+                    <Text
+                      style={[styles.sponsorText, { color: palette.onPrimaryContainer }]}
+                    >
+                      Skipped {getSponsorCategoryLabel(activeSponsorSkip.segment.category)}
+                    </Text>
+                    <YumaPressable
                       onPress={() => {
                         haptics.click();
-                        setOverlayTab('lyrics');
+                        undoSponsorSkip();
                       }}
+                      style={[
+                        styles.undoPill,
+                        { backgroundColor: palette.primary },
+                      ]}
+                    >
+                      <Text style={[styles.undoText, { color: palette.onPrimary }]}>
+                        Undo
+                      </Text>
+                    </YumaPressable>
+                  </Animated.View>
+                ) : null}
+
+                {/* Stardust Progress Bar */}
+                <Animated.View style={chromeFadeStyle}>
+                  <Animated.View style={[styles.scrubberContainer, fullControlsMorphStyle]}>
+                    <PlayerScrubberSection
+                      isExpanded={isExpanded}
+                      trackId={currentTrack.id}
+                      trackDurationSec={currentTrack.durationSec}
                     />
                   </Animated.View>
                 </Animated.View>
-              ) : null}
 
-              {/* Song Info + Outlined Heart */}
-              <Animated.View style={chromeFadeStyle}>
-                <Animated.View style={[styles.infoSection, fullControlsMorphStyle]}>
-                <View style={styles.infoTextCol}>
-                  {appearance.scrollingTextEnabled ? (
-                    <SongTitleText text={currentTrack.title} color={palette.onSurface} />
-                  ) : (
-                    <Text numberOfLines={1} style={[styles.songTitle, { color: palette.onSurface }]}>
-                      {currentTrack.title}
-                    </Text>
-                  )}
-                  <YumaPressable
-                    onPress={handleArtistPress}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open artist ${currentTrack.artist}`}
-                    style={{ alignSelf: 'flex-start', maxWidth: '100%' }}
-                  >
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.songArtist, { color: hexToRgba(palette.onSurface, 0.78) }]}
-                    >
-                      {currentTrack.artist}
-                    </Text>
-                  </YumaPressable>
-                </View>
+                {/* Centered Codec / Bitrate Badge + Matching YouTube Likes/Dislikes Pill */}
+                {appearance.showCodecInfo ? (
+                  <Animated.View style={chromeFadeStyle}>
+                    <Animated.View style={[styles.codecPillWrap, fullControlsMorphStyle]}>
+                      {appearance.showCodecInfo ? (
+                        <View
+                          style={[
+                            styles.codecPill,
+                            {
+                              backgroundColor: hexToRgba(palette.onSurface, 0.08),
+                              borderColor: hexToRgba(palette.onSurface, 0.14),
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.codecPillText,
+                              { color: hexToRgba(palette.onSurface, 0.74) },
+                            ]}
+                          >
+                            {activeStreamSource === null
+                              ? isBusy
+                                ? 'Loading…'
+                                : 'Unavailable'
+                              : activeStreamSource === 'flac'
+                                ? activeStreamCodec?.toLowerCase().includes('flac')
+                                  ? 'FLAC  |  LOSSLESS'
+                                  : activeStreamCodec
+                                    ? `${activeStreamCodec.toUpperCase()}  |  ${activeStreamBitrateKbps ? `${activeStreamBitrateKbps} kbps  |  ` : ''}LOSSY`
+                                    : 'AUDIO  |  STREAM'
+                                : activeStreamSource === 'jiosaavn'
+                                  ? activeStreamBitrateKbps || currentTrack.bitrate
+                                    ? `AAC  |  ${activeStreamBitrateKbps || currentTrack.bitrate} kbps`
+                                    : 'AAC'
+                                  : activeStreamSource === 'local'
+                                    ? activeStreamBitrateKbps || currentTrack.bitrate
+                                      ? `LOCAL  |  ${activeStreamBitrateKbps || currentTrack.bitrate} kbps`
+                                      : 'LOCAL'
+                                    : `${(activeStreamCodec || 'opus').toUpperCase()}${activeStreamBitrateKbps || currentTrack.bitrate ? `  |  ${activeStreamBitrateKbps || currentTrack.bitrate} kbps` : ''}`}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </Animated.View>
+                  </Animated.View>
+                ) : null}
 
-                <YumaPressable
-                  onPress={handleLikeWithBurst}
-                  style={styles.bareHeartBtn}
-                  accessibilityLabel={currentTrack.liked ? 'Unlike' : 'Like'}
-                >
-                  <Heart
-                    size={24}
-                    color={currentTrack.liked ? '#FF2D55' : hexToRgba(palette.onSurface, 0.85)}
-                    fill={currentTrack.liked ? '#FF2D55' : 'transparent'}
-                  />
-                </YumaPressable>
-                </Animated.View>
-              </Animated.View>
-
-              {/* SponsorBlock Auto-Skip Pill */}
-              {activeSponsorSkip ? (
-                <Animated.View
-                  style={[
-                    styles.sponsorPill,
-                    {
-                      backgroundColor: hexToRgba(palette.primaryContainer, 0.92),
-                      borderColor: hexToRgba(palette.primary, 0.45),
-                    },
-                    sponsorStyle,
-                  ]}
-                >
-                  <FastForward size={14} color={palette.primary} />
-                  <Text
-                    style={[styles.sponsorText, { color: palette.onPrimaryContainer }]}
-                  >
-                    Skipped {getSponsorCategoryLabel(activeSponsorSkip.segment.category)}
-                  </Text>
-                  <YumaPressable
-                    onPress={() => {
-                      haptics.click();
-                      undoSponsorSkip();
-                    }}
-                    style={[
-                      styles.undoPill,
-                      { backgroundColor: palette.primary },
-                    ]}
-                  >
-                    <Text style={[styles.undoText, { color: palette.onPrimary }]}>
-                      Undo
-                    </Text>
-                  </YumaPressable>
-                </Animated.View>
-              ) : null}
-
-              {/* Stardust Progress Bar */}
-              <Animated.View style={chromeFadeStyle}>
-                <Animated.View style={[styles.scrubberContainer, fullControlsMorphStyle]}>
-                  <PlayerScrubberSection
-                    isExpanded={isExpanded}
-                    trackId={currentTrack.id}
-                    trackDurationSec={currentTrack.durationSec}
-                  />
-                </Animated.View>
-              </Animated.View>
-
-              {/* Centered Codec / Bitrate Badge + Matching YouTube Likes/Dislikes Pill */}
-              {appearance.showCodecInfo ? (
+                {/* Transport Row: Shuffle | (Prev [Play FAB] Next) Pill | Repeat */}
                 <Animated.View style={chromeFadeStyle}>
-                  <Animated.View style={[styles.codecPillWrap, fullControlsMorphStyle]}>
-                  {appearance.showCodecInfo ? (
+                  <Animated.View style={[styles.transportRow, fullControlsMorphStyle]}>
+                    <YumaPressable
+                      onPress={() => {
+                        haptics.selection();
+                        setShuffle(!shuffle);
+                      }}
+                      style={styles.transportOuterBtn}
+                      accessibilityLabel={shuffle ? 'Disable shuffle' : 'Enable shuffle'}
+                    >
+                      <Shuffle
+                        size={22}
+                        color={shuffle ? palette.primary : hexToRgba(palette.onSurface, 0.65)}
+                      />
+                      {shuffle ? (
+                        <View style={[styles.activeDot, { backgroundColor: palette.primary }]} />
+                      ) : null}
+                    </YumaPressable>
+
                     <View
                       style={[
-                        styles.codecPill,
+                        styles.transportCenterPill,
                         {
-                          backgroundColor: hexToRgba(palette.onSurface, 0.08),
-                          borderColor: hexToRgba(palette.onSurface, 0.14),
+                          backgroundColor: hexToRgba(palette.onSurface, 0.1),
                         },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.codecPillText,
-                          { color: hexToRgba(palette.onSurface, 0.74) },
-                        ]}
+                      <YumaPressable
+                        onPress={() => {
+                          haptics.light();
+                          skipPrevious();
+                        }}
+                        style={styles.transportSkipBtn}
+                        accessibilityLabel="Previous track"
                       >
-                        {activeStreamSource === null
-                          ? isBusy
-                            ? 'Loading…'
-                            : 'Unavailable'
-                          : activeStreamSource === 'flac'
-                            ? activeStreamCodec?.toLowerCase().includes('flac')
-                              ? 'FLAC  |  LOSSLESS'
-                              : activeStreamCodec
-                                ? `${activeStreamCodec.toUpperCase()}  |  ${activeStreamBitrateKbps ? `${activeStreamBitrateKbps} kbps  |  ` : ''}LOSSY`
-                                : 'AUDIO  |  STREAM'
-                            : activeStreamSource === 'jiosaavn'
-                              ? activeStreamBitrateKbps || currentTrack.bitrate
-                                ? `AAC  |  ${activeStreamBitrateKbps || currentTrack.bitrate} kbps`
-                                : 'AAC'
-                              : activeStreamSource === 'local'
-                                ? activeStreamBitrateKbps || currentTrack.bitrate
-                                  ? `LOCAL  |  ${activeStreamBitrateKbps || currentTrack.bitrate} kbps`
-                                  : 'LOCAL'
-                                : `${(activeStreamCodec || 'opus').toUpperCase()}${activeStreamBitrateKbps || currentTrack.bitrate ? `  |  ${activeStreamBitrateKbps || currentTrack.bitrate} kbps` : ''}`}
-                      </Text>
+                        <SkipBack size={26} color={palette.onSurface} fill={palette.onSurface} />
+                      </YumaPressable>
+
+                      <YumaPressable
+                        onPress={() => {
+                          haptics.medium();
+                          togglePlayPause();
+                        }}
+                        style={[
+                          styles.playFab,
+                          {
+                            backgroundColor: palette.primary,
+                          },
+                        ]}
+                        accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+                      >
+                        {isBusy ? (
+                          <BufferingArcRing color={palette.onPrimary} />
+                        ) : isPlaying ? (
+                          <Pause
+                            size={30}
+                            color={palette.onPrimary}
+                            fill={palette.onPrimary}
+                          />
+                        ) : (
+                          <Play
+                            size={30}
+                            color={palette.onPrimary}
+                            fill={palette.onPrimary}
+                            style={{ marginLeft: 3 }}
+                          />
+                        )}
+                      </YumaPressable>
+
+                      <YumaPressable
+                        onPress={() => {
+                          haptics.light();
+                          skipNext();
+                        }}
+                        style={styles.transportSkipBtn}
+                        accessibilityLabel="Next track"
+                      >
+                        <SkipForward
+                          size={26}
+                          color={palette.onSurface}
+                          fill={palette.onSurface}
+                        />
+                      </YumaPressable>
                     </View>
-                  ) : null}
+
+                    <YumaPressable
+                      onPress={() => {
+                        haptics.selection();
+                        cycleRepeatMode();
+                      }}
+                      style={styles.transportOuterBtn}
+                      accessibilityLabel={`Repeat mode ${repeatMode}`}
+                    >
+                      {repeatMode === 'one' ? (
+                        <Repeat1 size={22} color={palette.primary} />
+                      ) : (
+                        <Repeat
+                          size={22}
+                          color={
+                            repeatMode === 'all'
+                              ? palette.primary
+                              : hexToRgba(palette.onSurface, 0.65)
+                          }
+                        />
+                      )}
+                      {repeatMode !== 'off' ? (
+                        <View style={[styles.activeDot, { backgroundColor: palette.primary }]} />
+                      ) : null}
+                    </YumaPressable>
                   </Animated.View>
                 </Animated.View>
-              ) : null}
+              </View>
+            </Animated.View>
+          )}
 
-              {/* Transport Row: Shuffle | (Prev [Play FAB] Next) Pill | Repeat */}
-              <Animated.View style={chromeFadeStyle}>
-                <Animated.View style={[styles.transportRow, fullControlsMorphStyle]}>
-                <YumaPressable
-                  onPress={() => {
-                    haptics.selection();
-                    setShuffle(!shuffle);
-                  }}
-                  style={styles.transportOuterBtn}
-                  accessibilityLabel={shuffle ? 'Disable shuffle' : 'Enable shuffle'}
-                >
-                  <Shuffle
-                    size={22}
-                    color={shuffle ? palette.primary : hexToRgba(palette.onSurface, 0.65)}
-                  />
-                  {shuffle ? (
-                    <View style={[styles.activeDot, { backgroundColor: palette.primary }]} />
-                  ) : null}
-                </YumaPressable>
-
-                <View
-                  style={[
-                    styles.transportCenterPill,
-                    {
-                      backgroundColor: hexToRgba(palette.onSurface, 0.1),
-                    },
-                  ]}
-                >
+          {/* Minimal Lyrics Playback Footer (video 02:06–02:21) OR Standard 3-Item Bottom Bar */}
+          {overlayTab === 'lyrics' ? (
+            isSplitLyrics ? null : (
+              <View style={styles.lyricsFooter}>
+                <PlayerScrubberSection
+                  isExpanded={isExpanded}
+                  trackId={currentTrack.id}
+                  trackDurationSec={currentTrack.durationSec}
+                />
+                <View style={styles.lyricsTransportRow}>
                   <YumaPressable
                     onPress={() => {
                       haptics.light();
@@ -2923,25 +3322,16 @@ export function UnifiedPlayerSheet() {
                       haptics.medium();
                       togglePlayPause();
                     }}
-                    style={[
-                      styles.playFab,
-                      {
-                        backgroundColor: palette.primary,
-                      },
-                    ]}
+                    style={[styles.lyricsPlayCircle, { backgroundColor: palette.primary }]}
                     accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
                   >
                     {isBusy ? (
                       <BufferingArcRing color={palette.onPrimary} />
                     ) : isPlaying ? (
-                      <Pause
-                        size={30}
-                        color={palette.onPrimary}
-                        fill={palette.onPrimary}
-                      />
+                      <Pause size={26} color={palette.onPrimary} fill={palette.onPrimary} />
                     ) : (
                       <Play
-                        size={30}
+                        size={26}
                         color={palette.onPrimary}
                         fill={palette.onPrimary}
                         style={{ marginLeft: 3 }}
@@ -2957,134 +3347,60 @@ export function UnifiedPlayerSheet() {
                     style={styles.transportSkipBtn}
                     accessibilityLabel="Next track"
                   >
-                    <SkipForward
-                      size={26}
-                      color={palette.onSurface}
-                      fill={palette.onSurface}
-                    />
+                    <SkipForward size={26} color={palette.onSurface} fill={palette.onSurface} />
                   </YumaPressable>
                 </View>
-
-                <YumaPressable
-                  onPress={() => {
-                    haptics.selection();
-                    cycleRepeatMode();
-                  }}
-                  style={styles.transportOuterBtn}
-                  accessibilityLabel={`Repeat mode ${repeatMode}`}
-                >
-                  {repeatMode === 'one' ? (
-                    <Repeat1 size={22} color={palette.primary} />
-                  ) : (
-                    <Repeat
-                      size={22}
-                      color={
-                        repeatMode === 'all'
-                          ? palette.primary
-                          : hexToRgba(palette.onSurface, 0.65)
-                      }
-                    />
-                  )}
-                  {repeatMode !== 'off' ? (
-                    <View style={[styles.activeDot, { backgroundColor: palette.primary }]} />
-                  ) : null}
-                </YumaPressable>
-                </Animated.View>
-              </Animated.View>
-            </Animated.View>
-          )}
-
-          {/* Minimal Lyrics Playback Footer (video 02:06–02:21) OR Standard 3-Item Bottom Bar */}
-          {overlayTab === 'lyrics' ? (
-            <View style={styles.lyricsFooter}>
-              <PlayerScrubberSection
-                isExpanded={isExpanded}
-                trackId={currentTrack.id}
-                trackDurationSec={currentTrack.durationSec}
-              />
-              <View style={styles.lyricsTransportRow}>
-                <YumaPressable
-                  onPress={() => {
-                    haptics.light();
-                    skipPrevious();
-                  }}
-                  style={styles.transportSkipBtn}
-                  accessibilityLabel="Previous track"
-                >
-                  <SkipBack size={26} color={palette.onSurface} fill={palette.onSurface} />
-                </YumaPressable>
-
-                <YumaPressable
-                  onPress={() => {
-                    haptics.medium();
-                    togglePlayPause();
-                  }}
-                  style={[styles.lyricsPlayCircle, { backgroundColor: palette.primary }]}
-                  accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
-                >
-                  {isBusy ? (
-                    <BufferingArcRing color={palette.onPrimary} />
-                  ) : isPlaying ? (
-                    <Pause size={26} color={palette.onPrimary} fill={palette.onPrimary} />
-                  ) : (
-                    <Play
-                      size={26}
-                      color={palette.onPrimary}
-                      fill={palette.onPrimary}
-                      style={{ marginLeft: 3 }}
-                    />
-                  )}
-                </YumaPressable>
-
-                <YumaPressable
-                  onPress={() => {
-                    haptics.light();
-                    skipNext();
-                  }}
-                  style={styles.transportSkipBtn}
-                  accessibilityLabel="Next track"
-                >
-                  <SkipForward size={26} color={palette.onSurface} fill={palette.onSurface} />
-                </YumaPressable>
               </View>
-            </View>
+            )
           ) : (
             <Animated.View
               pointerEvents={overlayTab === 'queue' ? 'none' : 'auto'}
               style={overlayTab === 'none' ? queueBottomBarStyle : playerQueueRecedeStyle}
             >
-              <Animated.View style={[styles.bottomActionBar, fullControlsMorphStyle]}>
-            <YumaPressable
-              onPress={() => {
-                haptics.click();
-                setOverlayTab((t) => (t === 'lyrics' ? 'none' : 'lyrics'));
-              }}
-              style={styles.bareBottomBtn}
-              accessibilityLabel="Lyrics"
-            >
-              <MessageSquareQuote
-                size={23}
-                color={hexToRgba(palette.onSurface, 0.85)}
-              />
-            </YumaPressable>
+              <Animated.View
+                style={[
+                  styles.bottomActionBar,
+                  isTablet
+                    ? {
+                      width: '100%',
+                      maxWidth: tabletStageMaxWidth,
+                      alignSelf: 'center',
+                    }
+                    : null,
+                  fullControlsMorphStyle,
+                ]}
+              >
+                <YumaPressable
+                  onPress={() => {
+                    haptics.click();
+                    setOverlayTab((t) => (t === 'lyrics' ? 'none' : 'lyrics'));
+                  }}
+                  style={styles.bareBottomBtn}
+                  accessibilityLabel="Lyrics"
+                >
+                  <MessageSquareQuote
+                    size={23}
+                    color={hexToRgba(palette.onSurface, 0.85)}
+                  />
+                </YumaPressable>
 
-            <YumaPressable
-              onPress={() => {
-                if (overlayTab === 'queue') closeQueueDrawer();
-                else openQueueDrawer();
-              }}
-              style={styles.bareBottomBtn}
-              accessibilityLabel="Up Next Queue"
-            >
-              <ListMusic
-                size={23}
-                color={
-                  overlayTab === 'queue'
-                    ? palette.primary
-                    : hexToRgba(palette.onSurface, 0.85)
-                }
-              />
-            </YumaPressable>
+                <YumaPressable
+                  onPress={() => {
+                    if (overlayTab === 'queue') closeQueueDrawer();
+                    else openQueueDrawer();
+                  }}
+                  style={styles.bareBottomBtn}
+                  accessibilityLabel="Up Next Queue"
+                >
+                  <ListMusic
+                    size={23}
+                    color={
+                      overlayTab === 'queue'
+                        ? palette.primary
+                        : hexToRgba(palette.onSurface, 0.85)
+                    }
+                  />
+                </YumaPressable>
               </Animated.View>
             </Animated.View>
           )}
@@ -3104,10 +3420,23 @@ export function UnifiedPlayerSheet() {
               queueSheetSlideStyle,
             ]}
           >
-            <PlayerQueueSheet
-              onClose={closeQueueDrawer}
-              headerPanHandlers={queueHeaderPanResponder.panHandlers}
-            />
+            <View
+              style={
+                isTablet
+                  ? {
+                    flex: 1,
+                    width: '100%',
+                    maxWidth: isTwoPane ? 580 : 540,
+                    alignSelf: 'center',
+                  }
+                  : { flex: 1 }
+              }
+            >
+              <PlayerQueueSheet
+                onClose={closeQueueDrawer}
+                headerPanHandlers={queueHeaderPanResponder.panHandlers}
+              />
+            </View>
           </Animated.View>
         ) : null}
       </Animated.View>
@@ -3358,6 +3687,57 @@ const styles = StyleSheet.create({
   mainStage: {
     flex: 1,
     justifyContent: 'space-evenly',
+  },
+  mobileControlsCol: {
+    justifyContent: 'space-evenly',
+    flexGrow: 1,
+  },
+  tabletMainStageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.xl,
+    gap: Spacing.xl,
+  },
+  tabletControlsCol: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: Spacing.lg,
+    maxWidth: 460,
+  },
+  tabletSplitLyricsRow: {
+    flex: 1,
+    width: '100%',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.xl,
+  },
+  tabletSplitLyricsLeft: {
+    flex: 0.44,
+    maxWidth: 440,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.md,
+  },
+  tabletSplitLyricsRight: {
+    flex: 0.56,
+    alignSelf: 'stretch',
+  },
+  tabletSplitMeta: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  tabletSplitTransportRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    maxWidth: 320,
   },
   carouselWrap: {
     alignItems: 'center',

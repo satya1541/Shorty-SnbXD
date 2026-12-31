@@ -40,6 +40,7 @@ import {
   YumaSwitchRow,
 } from '@/components/yds';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { songDao } from '@/db';
 import {
   InnerTube,
@@ -100,6 +101,10 @@ function importedItemToTrack(item: ImportedTrackItem, index: number): Track {
 
 export default function StorageSettingsScreen() {
   const { palette, appearance, updateAppearance, haptics } = useTheme();
+  const { isTablet, isLargeTablet } = useTabletLayout();
+  const tabletColumnStyle = isTablet
+    ? { maxWidth: isLargeTablet ? 760 : 680, width: '100%' as const, alignSelf: 'center' as const }
+    : null;
 
   const [localCount, setLocalCount] = useState(0);
   const [folderCount, setFolderCount] = useState(0);
@@ -516,7 +521,7 @@ export default function StorageSettingsScreen() {
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <AnimatedHomeBackground variant={appearance.homeBackground} />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, tabletColumnStyle]}>
           <YumaPressable
             onPress={() => {
               haptics.click();
@@ -538,7 +543,7 @@ export default function StorageSettingsScreen() {
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, tabletColumnStyle]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >

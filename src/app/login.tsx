@@ -33,6 +33,7 @@ import {
 } from '@/components/yds';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import {
   CLEAN_CHROME_USER_AGENT,
   YOUTUBE_LOGIN_URL,
@@ -310,6 +311,10 @@ interface CapturedFlags {
 
 export default function LoginScreen() {
   const { palette, appearance, haptics } = useTheme();
+  const { isTablet } = useTabletLayout();
+  const tabletCardStyle = isTablet
+    ? { maxWidth: 480, width: '100%' as const, alignSelf: 'center' as const }
+    : null;
   const {
     accounts,
     activeAccount,
@@ -627,7 +632,7 @@ export default function LoginScreen() {
       <AnimatedHomeBackground variant={appearance.homeBackground} />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         {/* Top Bar */}
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, tabletCardStyle]}>
           <YumaPressable
             onPress={() => {
               haptics.click();
@@ -690,7 +695,7 @@ export default function LoginScreen() {
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, tabletCardStyle]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >

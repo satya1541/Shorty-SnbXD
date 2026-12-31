@@ -34,6 +34,7 @@ import {
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { songDao } from '@/db';
 import { InnerTube, JioSaavn } from '@/services/api';
 import { upscaleThumbnailUrl } from '@/services/api/utils';
@@ -46,6 +47,7 @@ const BOTTOM_CLEARANCE = 168;
 export default function AlbumDetailScreen() {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
+  const { isTablet, isLargeTablet, contentMaxWidth, horizontalPadding } = useTabletLayout();
   const { id, source } = useLocalSearchParams<{ id?: string; source?: string }>();
   const { palette, appearance, haptics } = useTheme();
   const {
@@ -116,7 +118,25 @@ export default function AlbumDetailScreen() {
     [songs]
   );
 
-  const heroHeight = Math.round(Math.min(480, Math.max(390, windowWidth * 1.12)));
+  const heroHeight = isTablet
+    ? isLargeTablet
+      ? 440
+      : 420
+    : Math.round(Math.min(480, Math.max(390, windowWidth * 1.12)));
+  const tabletBodyStyle = isTablet
+    ? {
+        maxWidth: contentMaxWidth,
+        width: '100%' as const,
+        alignSelf: 'center' as const,
+        paddingHorizontal: horizontalPadding,
+      }
+    : undefined;
+  const tabletHeroContentStyle = isTablet
+    ? { maxWidth: 680, width: '100%' as const, alignSelf: 'center' as const }
+    : undefined;
+  const tabletTopNavStyle = isTablet
+    ? { maxWidth: contentMaxWidth, width: '100%' as const, alignSelf: 'center' as const }
+    : undefined;
   const rawHeroUrl = album?.thumbnailUrl ?? null;
   const heroImageUrl = rawHeroUrl ? upscaleThumbnailUrl(rawHeroUrl, 1200) ?? rawHeroUrl : null;
   const stickyStart = Math.max(120, heroHeight - 210);
@@ -272,7 +292,7 @@ export default function AlbumDetailScreen() {
       >
         {/* Full-bleed Album Hero Foreground */}
         <View style={[styles.heroForeground, { minHeight: heroHeight }]}>
-          <View style={styles.heroContent}>
+          <View style={[styles.heroContent, tabletHeroContentStyle]}>
             {loading && !album ? (
               <>
                 <ShimmerBox width={220} height={32} borderRadius={10} />
@@ -349,7 +369,7 @@ export default function AlbumDetailScreen() {
         </View>
 
         {/* Tracklist */}
-        <View style={styles.body}>
+        <View style={[styles.body, tabletBodyStyle]}>
           <SectionHeader title="Tracks" />
           {loading ? (
             <ShimmerSongRows count={6} />
@@ -381,7 +401,11 @@ export default function AlbumDetailScreen() {
       {/* Pinned sticky top bar (compact album title fades in once scrolled past hero) */}
       <View
         pointerEvents="box-none"
-        style={[styles.stickyTopBar, { paddingTop: insets.top + Spacing.sm }]}
+        style={[
+          styles.stickyTopBar,
+          { paddingTop: insets.top + Spacing.sm },
+          isTablet ? { paddingHorizontal: horizontalPadding } : undefined,
+        ]}
       >
         <Animated.View
           pointerEvents="none"
@@ -391,7 +415,7 @@ export default function AlbumDetailScreen() {
             stickyBarBgStyle,
           ]}
         />
-        <View style={styles.topNavRow}>
+        <View style={[styles.topNavRow, tabletTopNavStyle]}>
           <YumaPressable
             onPress={() => router.back()}
             style={styles.navBtn}

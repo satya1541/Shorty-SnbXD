@@ -39,6 +39,8 @@ const checks = [
   { file: path.join(audioDir, 'service', 'AudioControlsService.kt'), marker: 'SLOT_BACK' },
   { file: path.join(audioDir, 'service', 'AudioControlsService.kt'), marker: 'SLOT_FORWARD' },
   { file: path.join(audioDir, 'service', 'AudioControlsService.kt'), marker: 'setOngoing(true)' },
+  { file: path.join(audioDir, 'service', 'AudioControlsService.kt'), marker: 'existingSession.setPlayer(sessionPlayer)' },
+  { file: path.join(audioDir, 'service', 'AudioControlsService.kt'), marker: 'STABLE_SESSION_ID' },
   { file: path.join(audioDir, 'service', 'MetadataInjectingPlayer.kt'), marker: 'COMMAND_SEEK_TO_NEXT' },
   { file: path.join(audioDir, 'service', 'MetadataInjectingPlayer.kt'), marker: 'setDurationMs' },
   { file: path.join(audioDir, 'service', 'MetadataInjectingPlayer.kt'), marker: 'refreshMetadataAndTimeline' },

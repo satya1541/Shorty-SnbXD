@@ -43,6 +43,7 @@ import {
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { songDao, type HistoryEntry } from '@/db';
 import { InnerTube, JioSaavn } from '@/services/api';
 import {
@@ -74,6 +75,27 @@ const TABS: Array<{ id: LibraryTab; label: string }> = [
 export default function LibraryScreen() {
   const insets = useSafeAreaInsets();
   const { palette, appearance, haptics } = useTheme();
+  const {
+    isTablet,
+    isLargeTablet,
+    contentMaxWidth,
+    modalMaxWidth,
+    horizontalPadding,
+    numColumns,
+    width,
+  } = useTabletLayout();
+  const tabletContainerStyle = isTablet
+    ? { maxWidth: contentMaxWidth, width: '100%' as const, alignSelf: 'center' as const }
+    : undefined;
+  const tabletPadStyle = isTablet ? { paddingHorizontal: horizontalPadding } : undefined;
+  const tabletInnerWidth = Math.min(width, contentMaxWidth ?? width) - horizontalPadding * 2;
+  const tabletCardSize = isTablet
+    ? Math.floor((tabletInnerWidth - Spacing.md * (numColumns - 1)) / numColumns)
+    : 162;
+  const artistCols = isLargeTablet ? 6 : 5;
+  const tabletArtistSize = isTablet
+    ? Math.floor((tabletInnerWidth - Spacing.md * (artistCols - 1)) / artistCols)
+    : 104;
   const {
     currentTrack,
     isPlaying,
@@ -489,13 +511,21 @@ export default function LibraryScreen() {
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <AnimatedHomeBackground variant={appearance.homeBackground} isPlaying={isPlaying} />
 
-      <View style={[styles.topHeader, { paddingTop: insets.top + Spacing.sm }]}>
-        <Text style={[styles.screenTitle, { color: palette.onSurface }]}>Library</Text>
+      <View
+        style={[
+          styles.topHeader,
+          tabletContainerStyle,
+          { paddingTop: insets.top + Spacing.sm },
+        ]}
+      >
+        <Text style={[styles.screenTitle, tabletPadStyle, { color: palette.onSurface }]}>
+          Library
+        </Text>
 
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabsRow}
+          contentContainerStyle={[styles.tabsRow, tabletPadStyle]}
         >
           {TABS.map((tab) => (
             <YumaChip
@@ -524,6 +554,8 @@ export default function LibraryScreen() {
           removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={[
             styles.localVirtualContent,
+            tabletContainerStyle,
+            tabletPadStyle,
             { paddingBottom: insets.bottom + BOTTOM_CLEARANCE },
           ]}
           refreshControl={
@@ -540,6 +572,7 @@ export default function LibraryScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.body,
+          tabletContainerStyle,
           { paddingBottom: insets.bottom + BOTTOM_CLEARANCE },
         ]}
         refreshControl={
@@ -554,7 +587,7 @@ export default function LibraryScreen() {
         {/* LIBRARY TAB — 2×2 Bento Stat Grid with Watermark Icons (video 01:37–01:40) */}
         {activeTab === 'library' ? (
           <>
-            <View style={styles.sectionPadded}>
+            <View style={[styles.sectionPadded, tabletPadStyle]}>
               <View style={styles.bentoGrid}>
                 <View style={styles.bentoRow}>
                   <YumaPressable
@@ -685,7 +718,7 @@ export default function LibraryScreen() {
               </View>
             </View>
 
-            <View style={styles.sectionPadded}>
+            <View style={[styles.sectionPadded, tabletPadStyle]}>
               <SectionHeader
                 title="Liked Songs"
                 subtitle={`${liked.length} tracks`}
@@ -724,7 +757,7 @@ export default function LibraryScreen() {
               )}
             </View>
 
-            <View style={styles.sectionPadded}>
+            <View style={[styles.sectionPadded, tabletPadStyle]}>
               <SectionHeader
                 title="Listening History"
                 subtitle={
@@ -757,7 +790,7 @@ export default function LibraryScreen() {
             </View>
 
             {savedSongs.length > 0 ? (
-              <View style={styles.sectionPadded}>
+              <View style={[styles.sectionPadded, tabletPadStyle]}>
                 <SectionHeader
                   title="Saved Songs"
                   subtitle={`${savedSongs.length} in library`}
@@ -781,7 +814,7 @@ export default function LibraryScreen() {
 
         {/* PLAYLISTS TAB */}
         {activeTab === 'playlists' ? (
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletPadStyle]}>
             <View style={styles.actionRow}>
               <YumaPressable
                 onPress={() => setCreateVisible(true)}
@@ -819,7 +852,7 @@ export default function LibraryScreen() {
                     subtitle={`${pl.songCount ?? 0} songs`}
                     imageUrl={pl.thumbnailUrl}
                     kind="playlist"
-                    size={162}
+                    size={tabletCardSize}
                     onPress={() =>
                       router.push({
                         pathname: '/playlist/[id]',
@@ -845,7 +878,7 @@ export default function LibraryScreen() {
 
         {/* ARTISTS TAB — 2-column Top Artist + Count Summary Card (video 01:41) */}
         {activeTab === 'artists' ? (
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletPadStyle]}>
             <View style={styles.bentoRow}>
               <YumaGlassCard borderRadius={22} style={styles.summaryHalfCard}>
                 <Text style={[styles.summaryEyebrow, { color: palette.onSurfaceVariant }]}>
@@ -899,7 +932,7 @@ export default function LibraryScreen() {
                     imageUrl={artist.thumbnailUrl}
                     kind="artist"
                     shape="round"
-                    size={104}
+                    size={tabletArtistSize}
                     onPress={() =>
                       router.push({
                         pathname: '/artist/[id]',
@@ -925,7 +958,7 @@ export default function LibraryScreen() {
 
         {/* ALBUMS TAB — Grid/List Toggle Pill (video 01:42–01:43) */}
         {activeTab === 'albums' ? (
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletPadStyle]}>
             <View style={styles.albumToolbar}>
               <Text style={[styles.albumToolbarTitle, { color: palette.onSurface }]}>
                 Albums ({albums.length})
@@ -985,7 +1018,7 @@ export default function LibraryScreen() {
                       subtitle={album.artist}
                       imageUrl={album.thumbnailUrl}
                       kind="album"
-                      size={162}
+                      size={tabletCardSize}
                       onPress={() =>
                         router.push({
                           pathname: '/album/[id]',
@@ -1030,7 +1063,7 @@ export default function LibraryScreen() {
 
         {/* LOCAL TAB (4a) */}
         {activeTab === 'local' ? (
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletPadStyle]}>
             <YumaGlassCard borderRadius={Radius.segmentOuter} style={styles.infoCard}>
               <View style={styles.infoTop}>
                 <View style={styles.infoTitleRow}>
@@ -1154,7 +1187,7 @@ export default function LibraryScreen() {
 
         {/* DOWNLOADS TAB */}
         {activeTab === 'downloads' ? (
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletPadStyle]}>
             <SectionHeader
               title="Offline Tracks"
               subtitle={`${downloads.length} downloaded`}
@@ -1223,7 +1256,12 @@ export default function LibraryScreen() {
           <YumaGlassCard
             borderRadius={Radius.sheet}
             backgroundColor={palette.surfaceContainerHigh}
-            style={styles.modalCard}
+            style={[
+              styles.modalCard,
+              modalMaxWidth
+                ? { maxWidth: modalMaxWidth, width: '100%' as const, alignSelf: 'center' as const }
+                : undefined,
+            ]}
           >
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: palette.onSurface }]}>

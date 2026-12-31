@@ -60,6 +60,7 @@ import { YumaArcLoader, YumaGlassCard, YumaPressable } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { songDao } from '@/db';
 import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import { hexToRgba } from '@/theme/palette';
@@ -77,6 +78,11 @@ const PERIOD_OPTIONS: { days: PeriodDays; label: string }[] = [
 
 export default function RecapScreen() {
   const { width: windowWidth } = useWindowDimensions();
+  const { isTablet } = useTabletLayout();
+  const cardWidth = isTablet ? Math.min(windowWidth, 480) : windowWidth;
+  const tabletFrameStyle = isTablet
+    ? { maxWidth: 480, width: '100%' as const, alignSelf: 'center' as const }
+    : null;
   const insets = useSafeAreaInsets();
   const { haptics, appearance } = useTheme();
   const { activeAccount } = useAuth();
@@ -413,13 +419,13 @@ export default function RecapScreen() {
     () =>
       Gesture.Tap().onEnd((e) => {
         if (deckPaused) return;
-        if (e.x < windowWidth * 0.3) {
+        if (e.x < cardWidth * 0.3) {
           runOnJS(goPrev)();
         } else {
           runOnJS(goNext)();
         }
       }),
-    [deckPaused, goNext, goPrev, windowWidth]
+    [cardWidth, deckPaused, goNext, goPrev]
   );
 
   const longPressGesture = useMemo(
@@ -461,12 +467,12 @@ export default function RecapScreen() {
             runOnJS(handleClose)();
             return;
           }
-          if (e.translationX < -windowWidth * 0.22 || e.velocityX < -600) {
+          if (e.translationX < -cardWidth * 0.22 || e.velocityX < -600) {
             dragX.set(withSpring(0));
             runOnJS(goNext)();
             return;
           }
-          if (e.translationX > windowWidth * 0.22 || e.velocityX > 600) {
+          if (e.translationX > cardWidth * 0.22 || e.velocityX > 600) {
             dragX.set(withSpring(0));
             runOnJS(goPrev)();
             return;
@@ -474,7 +480,7 @@ export default function RecapScreen() {
           dragX.set(withSpring(0));
           dragY.set(withSpring(0));
         }),
-    [deckPaused, dragX, dragY, goNext, goPrev, handleClose, windowWidth]
+    [cardWidth, deckPaused, dragX, dragY, goNext, goPrev, handleClose]
   );
 
   const composedGesture = useMemo(
@@ -505,7 +511,7 @@ export default function RecapScreen() {
       <RecapDotGrid color="#FFFFFF" opacity={0.07} spacing={24} />
 
       <GestureDetector gesture={composedGesture}>
-        <View style={styles.stage}>
+        <View style={[styles.stage, tabletFrameStyle]}>
           {loading ? (
             <View style={styles.centerState}>
               <YumaArcLoader size="lg" color={palette.accent} />
@@ -562,7 +568,12 @@ export default function RecapScreen() {
       {/* Top Overlay Chrome */}
       <View
         pointerEvents="box-none"
-        style={[styles.topChrome, { paddingTop: Math.max(insets.top, 10) + 6 }]}
+        style={[
+          styles.topChrome,
+          tabletFrameStyle,
+          isTablet && styles.topChromeTablet,
+          { paddingTop: Math.max(insets.top, 10) + 6 },
+        ]}
       >
         {/* Story Progress Bars */}
         {slides.length > 0 && !loading ? (
@@ -678,6 +689,10 @@ const styles = StyleSheet.create({
     right: 0,
     paddingHorizontal: Spacing.md,
     gap: 10,
+  },
+  topChromeTablet: {
+    left: undefined,
+    right: undefined,
   },
   progressRow: {
     flexDirection: 'row',

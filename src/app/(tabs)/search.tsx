@@ -41,6 +41,7 @@ import {
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import { songDao, type SearchHistoryRow } from '@/db';
 import {
@@ -124,40 +125,51 @@ const MoodExploreSection = React.memo(function MoodExploreSection({
   moodItems,
   textColor,
   onMoodPress,
+  isTablet,
+  moodCardWidth,
 }: {
   loadingMoods: boolean;
   moodItems: InnerTubeMoodGenreItem[];
   textColor: string;
   onMoodPress: (mood: InnerTubeMoodGenreItem) => void;
+  isTablet?: boolean;
+  moodCardWidth?: number;
 }) {
   const list = moodItems.length > 0 ? moodItems : FALLBACK_MOODS;
+  const itemWrapStyle =
+    isTablet && moodCardWidth ? { width: moodCardWidth } : undefined;
   return (
     <>
       <Text style={[styles.exploreHeading, { color: textColor }]}>
         Mood & Genres
       </Text>
-      <View style={styles.moodStack}>
+      <View style={[styles.moodStack, isTablet ? styles.moodGridTablet : undefined]}>
         {loadingMoods && moodItems.length === 0
           ? Array.from({ length: 8 }).map((_, idx) => (
-              <ShimmerBox
-                key={`mood_shim_${idx}`}
-                width="100%"
-                height={MOOD_CARD_HEIGHT}
-                borderRadius={24}
-              />
+              <View key={`mood_shim_${idx}`} style={itemWrapStyle}>
+                <ShimmerBox
+                  width="100%"
+                  height={MOOD_CARD_HEIGHT}
+                  borderRadius={24}
+                />
+              </View>
             ))
           : list.map((mood, idx) => (
-              <MoodGenreCard
+              <View
                 key={`${mood.title}_${mood.browseId}_${idx}`}
-                title={mood.title}
-                stripeColor={
-                  mood.stripeColor ??
-                  FALLBACK_MOODS[idx % FALLBACK_MOODS.length].stripeColor
-                }
-                browseId={mood.browseId || undefined}
-                params={mood.params || undefined}
-                onPress={() => onMoodPress(mood)}
-              />
+                style={itemWrapStyle}
+              >
+                <MoodGenreCard
+                  title={mood.title}
+                  stripeColor={
+                    mood.stripeColor ??
+                    FALLBACK_MOODS[idx % FALLBACK_MOODS.length].stripeColor
+                  }
+                  browseId={mood.browseId || undefined}
+                  params={mood.params || undefined}
+                  onPress={() => onMoodPress(mood)}
+                />
+              </View>
             ))}
       </View>
     </>
@@ -167,6 +179,22 @@ const MoodExploreSection = React.memo(function MoodExploreSection({
 export default function SearchScreen() {
   const insets = useSafeAreaInsets();
   const { palette, appearance, haptics } = useTheme();
+  const { isTablet, isLargeTablet, contentMaxWidth, horizontalPadding, width } = useTabletLayout();
+  const tabletContainerStyle = isTablet
+    ? { maxWidth: contentMaxWidth, width: '100%' as const, alignSelf: 'center' as const }
+    : undefined;
+  const tabletPadStyle = isTablet ? { paddingHorizontal: horizontalPadding } : undefined;
+  const moodCols = isLargeTablet ? 3 : 2;
+  const moodCardWidth = isTablet
+    ? Math.floor(
+        (Math.min(width, contentMaxWidth ?? width) -
+          horizontalPadding * 2 -
+          12 * (moodCols - 1)) /
+          moodCols
+      )
+    : undefined;
+  const tabletCardSize = isTablet ? (isLargeTablet ? 184 : 168) : undefined;
+  const tabletArtistSize = isTablet ? (isLargeTablet ? 156 : 140) : undefined;
   const {
     currentTrack,
     isPlaying,
@@ -540,7 +568,7 @@ export default function SearchScreen() {
         imageUrl={item.thumbnailUrl}
         kind="artist"
         shape="round"
-        size={124}
+        size={tabletArtistSize ?? 124}
         onPress={() =>
           router.push({
             pathname: '/artist/[id]',
@@ -549,7 +577,7 @@ export default function SearchScreen() {
         }
       />
     ),
-    []
+    [tabletArtistSize]
   );
 
   const sugAlbumKeyExtractor = useCallback((item: Album) => `sug_al_${item.id}`, []);
@@ -560,7 +588,7 @@ export default function SearchScreen() {
         subtitle={item.artist}
         imageUrl={item.thumbnailUrl}
         kind="album"
-        size={146}
+        size={tabletCardSize ?? 146}
         showPlayOverlay
         onPress={() =>
           router.push({
@@ -570,7 +598,7 @@ export default function SearchScreen() {
         }
       />
     ),
-    []
+    [tabletCardSize]
   );
 
   const resArtistKeyExtractor = useCallback((item: ArtistRef) => `ar_${item.id}`, []);
@@ -582,6 +610,7 @@ export default function SearchScreen() {
         imageUrl={item.thumbnailUrl}
         kind="artist"
         shape="round"
+        size={tabletArtistSize}
         onPress={() =>
           router.push({
             pathname: '/artist/[id]',
@@ -590,7 +619,7 @@ export default function SearchScreen() {
         }
       />
     ),
-    [engine]
+    [engine, tabletArtistSize]
   );
 
   const resAlbumKeyExtractor = useCallback((item: Album) => `al_${item.id}`, []);
@@ -601,6 +630,7 @@ export default function SearchScreen() {
         subtitle={item.year ? `${item.artist} • ${item.year}` : item.artist}
         imageUrl={item.thumbnailUrl}
         kind="album"
+        size={tabletCardSize}
         onPress={() =>
           router.push({
             pathname: '/album/[id]',
@@ -609,7 +639,7 @@ export default function SearchScreen() {
         }
       />
     ),
-    []
+    [tabletCardSize]
   );
 
   const resPlaylistKeyExtractor = useCallback((item: Playlist) => `pl_${item.id}`, []);
@@ -620,6 +650,7 @@ export default function SearchScreen() {
         subtitle={item.author ?? 'Playlist'}
         imageUrl={item.thumbnailUrl}
         kind="playlist"
+        size={tabletCardSize}
         onPress={() =>
           router.push({
             pathname: '/playlist/[id]',
@@ -628,7 +659,7 @@ export default function SearchScreen() {
         }
       />
     ),
-    []
+    [tabletCardSize]
   );
 
   // Demote flagged low-quality YouTube tracks smoothly
@@ -660,6 +691,8 @@ export default function SearchScreen() {
       <View
         style={[
           styles.stickyHeader,
+          tabletContainerStyle,
+          tabletPadStyle,
           { paddingTop: insets.top + Spacing.sm },
         ]}
       >
@@ -789,12 +822,13 @@ export default function SearchScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.body,
+          tabletContainerStyle,
           { paddingBottom: insets.bottom + BOTTOM_CLEARANCE },
         ]}
       >
         {/* Live Autocomplete (OnlineSearchSuggestions.kt parity: 40×40 icon box + fill arrow) */}
         {suggestions.length > 0 && query.trim() !== submittedQuery ? (
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletPadStyle]}>
             <Text style={[styles.suggestHeader, { color: palette.onSurfaceVariant }]}>
               Suggestions
             </Text>
@@ -851,13 +885,15 @@ export default function SearchScreen() {
 
         {/* Browse Tabs when idle: Explore (REAL YumaPlayer Mood & Genres cards) | Suggestions */}
         {!submittedQuery && suggestions.length === 0 ? (
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletPadStyle]}>
             {browseTab === 'explore' ? (
               <MoodExploreSection
                 loadingMoods={loadingMoods}
                 moodItems={moodItems}
                 textColor={palette.onSurface}
                 onMoodPress={handleMoodPress}
+                isTablet={isTablet}
+                moodCardWidth={moodCardWidth}
               />
             ) : (
               <>
@@ -1013,13 +1049,14 @@ export default function SearchScreen() {
 
         {/* Featured Top Result Hero Card (video 01:08–01:11) */}
         {!isSearching && submittedQuery && sortedSongs.length > 0 ? (
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletPadStyle]}>
             <SectionHeader title="Top Results" />
             <YumaPressable
               onPress={() => void playTrack(sortedSongs[0])}
               pressedScale={0.97}
               style={[
                 styles.topResultCard,
+                isTablet ? { height: 210 } : undefined,
                 {
                   backgroundColor: palette.surfaceContainer,
                   borderColor: palette.glassBorder,
@@ -1080,14 +1117,14 @@ export default function SearchScreen() {
 
         {/* Loading Shimmer */}
         {isSearching ? (
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletPadStyle]}>
             <ShimmerSongRows count={6} />
           </View>
         ) : null}
 
         {/* Empty Results */}
         {!isSearching && submittedQuery && !hasResults ? (
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletPadStyle]}>
             <YumaGlassCard borderRadius={Radius.segmentOuter} style={styles.emptyCard}>
               <Text style={[styles.emptyTitle, { color: palette.onSurface }]}>
                 No matches found
@@ -1101,7 +1138,7 @@ export default function SearchScreen() {
 
         {/* Songs */}
         {!isSearching && sortedSongs.length > 0 ? (
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletPadStyle]}>
             <SectionHeader
               title={engine === 'flac' ? 'FLAC Candidates' : 'Songs'}
               subtitle={
@@ -1133,7 +1170,7 @@ export default function SearchScreen() {
 
         {/* Videos */}
         {!isSearching && sortedVideos.length > 0 ? (
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletPadStyle]}>
             <SectionHeader title="Videos" />
             <YumaGlassCard borderRadius={Radius.sheetList} style={styles.listCard}>
               {sortedVideos.map((track) => (
@@ -1153,7 +1190,7 @@ export default function SearchScreen() {
         {/* Artists */}
         {!isSearching && results.artists.length > 0 ? (
           <View style={styles.section}>
-            <View style={styles.headerInset}>
+            <View style={[styles.headerInset, tabletPadStyle]}>
               <SectionHeader title="Artists" />
             </View>
             <FlatList
@@ -1165,7 +1202,7 @@ export default function SearchScreen() {
               maxToRenderPerBatch={4}
               windowSize={3}
               removeClippedSubviews={Platform.OS === 'android'}
-              contentContainerStyle={styles.carouselContent}
+              contentContainerStyle={[styles.carouselContent, tabletPadStyle]}
               renderItem={renderResArtistItem}
             />
           </View>
@@ -1174,7 +1211,7 @@ export default function SearchScreen() {
         {/* Albums */}
         {!isSearching && results.albums.length > 0 ? (
           <View style={styles.section}>
-            <View style={styles.headerInset}>
+            <View style={[styles.headerInset, tabletPadStyle]}>
               <SectionHeader title="Albums" />
             </View>
             <FlatList
@@ -1186,7 +1223,7 @@ export default function SearchScreen() {
               maxToRenderPerBatch={4}
               windowSize={3}
               removeClippedSubviews={Platform.OS === 'android'}
-              contentContainerStyle={styles.carouselContent}
+              contentContainerStyle={[styles.carouselContent, tabletPadStyle]}
               renderItem={renderResAlbumItem}
             />
           </View>
@@ -1195,7 +1232,7 @@ export default function SearchScreen() {
         {/* Playlists */}
         {!isSearching && results.playlists.length > 0 ? (
           <View style={styles.section}>
-            <View style={styles.headerInset}>
+            <View style={[styles.headerInset, tabletPadStyle]}>
               <SectionHeader title="Playlists" />
             </View>
             <FlatList
@@ -1207,7 +1244,7 @@ export default function SearchScreen() {
               maxToRenderPerBatch={4}
               windowSize={3}
               removeClippedSubviews={Platform.OS === 'android'}
-              contentContainerStyle={styles.carouselContent}
+              contentContainerStyle={[styles.carouselContent, tabletPadStyle]}
               renderItem={renderResPlaylistItem}
             />
           </View>
@@ -1396,6 +1433,10 @@ const styles = StyleSheet.create({
   },
   moodStack: {
     gap: 12,
+  },
+  moodGridTablet: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
   },
   moodCard: {
     height: 76,

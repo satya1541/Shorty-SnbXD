@@ -29,6 +29,7 @@ import {
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { songDao } from '@/db';
 import { InnerTube, JioSaavn } from '@/services/api';
 import { sharePlaylistExport } from '@/services/media';
@@ -40,6 +41,27 @@ const BOTTOM_CLEARANCE = 168;
 
 export default function PlaylistDetailScreen() {
   const insets = useSafeAreaInsets();
+  const { isTablet, isLargeTablet, contentMaxWidth, horizontalPadding } = useTabletLayout();
+  const tabletBodyStyle = isTablet
+    ? {
+        maxWidth: contentMaxWidth,
+        width: '100%' as const,
+        alignSelf: 'center' as const,
+        paddingHorizontal: horizontalPadding,
+      }
+    : undefined;
+  const tabletHeroContentStyle = isTablet
+    ? { maxWidth: 680, width: '100%' as const, alignSelf: 'center' as const }
+    : undefined;
+  const tabletCoverSize = isTablet ? (isLargeTablet ? 220 : 204) : undefined;
+  const tabletTopNavStyle = isTablet
+    ? {
+        maxWidth: contentMaxWidth,
+        width: '100%' as const,
+        alignSelf: 'center' as const,
+        paddingHorizontal: horizontalPadding,
+      }
+    : undefined;
   const { id, source } = useLocalSearchParams<{ id?: string; source?: string }>();
   const { palette, appearance, haptics } = useTheme();
   const {
@@ -185,12 +207,17 @@ export default function PlaylistDetailScreen() {
           <View
             style={[
               styles.heroContent,
+              tabletHeroContentStyle,
               { paddingTop: insets.top + 68 },
             ]}
           >
             {loading && !playlist ? (
               <>
-                <ShimmerBox width={180} height={180} borderRadius={Radius.md + 4} />
+                <ShimmerBox
+                  width={tabletCoverSize ?? 180}
+                  height={tabletCoverSize ?? 180}
+                  borderRadius={Radius.md + 4}
+                />
                 <ShimmerBox width={220} height={26} borderRadius={10} style={{ marginTop: 6 }} />
                 <ShimmerBox width={140} height={14} borderRadius={7} />
                 <ShimmerBox width={132} height={42} borderRadius={21} style={{ marginTop: 8 }} />
@@ -200,6 +227,9 @@ export default function PlaylistDetailScreen() {
                 <View
                   style={[
                     styles.coverWrap,
+                    tabletCoverSize
+                      ? { width: tabletCoverSize, height: tabletCoverSize }
+                      : undefined,
                     {
                       backgroundColor: palette.surfaceContainerHigh,
                       borderColor: palette.glassBorder,
@@ -286,7 +316,7 @@ export default function PlaylistDetailScreen() {
           </View>
         </View>
 
-        <View style={styles.body}>
+        <View style={[styles.body, tabletBodyStyle]}>
           <SectionHeader title="Tracks" />
           {loading ? (
             <ShimmerSongRows count={6} />
@@ -318,7 +348,11 @@ export default function PlaylistDetailScreen() {
       {/* Pinned top navigation overlay so back/actions stay accessible on scroll */}
       <View
         pointerEvents="box-none"
-        style={[styles.topNav, { paddingTop: insets.top + Spacing.sm }]}
+        style={[
+          styles.topNav,
+          tabletTopNavStyle,
+          { paddingTop: insets.top + Spacing.sm },
+        ]}
       >
         <YumaPressable
           onPress={() => router.back()}

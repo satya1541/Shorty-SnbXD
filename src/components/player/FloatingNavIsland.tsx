@@ -23,6 +23,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { useBackdropRecession } from '@/components/yds';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Motion, Radius, Spacing } from '@/theme/tokens';
 
@@ -123,6 +124,7 @@ export function FloatingNavIsland({
   style,
 }: FloatingNavIslandProps) {
   const { palette, appearance, isDark, haptics } = useTheme();
+  const { isTablet, isLargeTablet } = useTabletLayout();
   const insets = useSafeAreaInsets();
   const { progress: sheetProgress } = useBackdropRecession();
 
@@ -362,6 +364,9 @@ export function FloatingNavIsland({
       <View
         style={[
           styles.island,
+          isTablet && {
+            maxWidth: isLargeTablet ? 480 : 420,
+          },
           {
             borderColor: palette.glassBorder,
             borderTopColor: hexToRgba(isDark ? '#FFFFFF' : '#141416', isDark ? 0.22 : 0.12),
@@ -408,13 +413,14 @@ export function FloatingNavIsland({
                   accessibilityRole="tab"
                   accessibilityState={{ selected: state.index === index }}
                   accessibilityLabel={desc?.options?.tabBarAccessibilityLabel ?? meta.label}
-                  style={styles.tabButton}
+                  style={[styles.tabButton, isTablet && styles.tabButtonTablet]}
                 >
                   {meta.renderIcon(iconColor, isFocused)}
                   <Text
                     numberOfLines={1}
                     style={[
                       styles.tabLabel,
+                      isTablet && styles.tabLabelTablet,
                       {
                         color: iconColor,
                         fontFamily: isFocused ? FontFamily.semibold : FontFamily.medium,
@@ -479,9 +485,17 @@ const styles = StyleSheet.create({
     gap: 2,
     zIndex: 2,
   },
+  tabButtonTablet: {
+    flexDirection: 'row',
+    gap: 8,
+  },
   tabLabel: {
     fontSize: 10.5,
     lineHeight: 13,
     letterSpacing: 0.15,
+  },
+  tabLabelTablet: {
+    fontSize: 13,
+    lineHeight: 16,
   },
 });

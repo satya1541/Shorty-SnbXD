@@ -2,8 +2,8 @@
   "expo": {
     "name": "Shorty",
     "slug": "shorty",
-    "version": "2.1.0",
-    "orientation": "portrait",
+    "version": "3.0",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "shorty",
     "userInterfaceStyle": "dark",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.shorty.player",
-      "versionCode": 8,
+      "versionCode": 9,
       "adaptiveIcon": {
         "backgroundColor": "#361047",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

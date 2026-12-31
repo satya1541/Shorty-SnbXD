@@ -5,10 +5,11 @@ import 'react-native-gesture-handler';
 import { useFonts } from 'expo-font';
 import * as Linking from 'expo-linking';
 import { Stack, router } from 'expo-router';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
 // eslint-disable-next-line import/no-duplicates
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -26,6 +27,7 @@ import { AudioProvider, useAudio } from '@/contexts/AudioContext';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
 import { initDatabase } from '@/db';
+import { TABLET_BREAKPOINT } from '@/hooks/useTabletLayout';
 import { POPPINS_FONT_ASSETS } from '@/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -57,7 +59,22 @@ function ShortyShell() {
   const { palette, appearance, isDark } = useTheme();
   const { togglePlayPause, skipNext, skipPrevious } = useAudio();
   const handledInitialUrlRef = useRef(false);
+  const lastOrientationModeRef = useRef<'phone' | 'tablet' | null>(null);
   const [showSplash, setShowSplash] = useState(true);
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+
+  // Keep phones locked to portrait while letting tablets (sw600dp+) rotate freely.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const mode = Math.min(windowWidth, windowHeight) >= TABLET_BREAKPOINT ? 'tablet' : 'phone';
+    if (lastOrientationModeRef.current === mode) return;
+    lastOrientationModeRef.current = mode;
+    if (mode === 'tablet') {
+      void ScreenOrientation.unlockAsync().catch(() => {});
+    } else {
+      void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+    }
+  }, [windowWidth, windowHeight]);
 
   const actionsRef = useRef({ togglePlayPause, skipNext, skipPrevious });
   useEffect(() => {

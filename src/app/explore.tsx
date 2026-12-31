@@ -25,6 +25,7 @@ import {
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import {
   InnerTube,
   JioSaavn,
@@ -39,6 +40,13 @@ const SAAVN_TOP_CHARTS_TOKEN = 'zlJfJYVuyjpxWb5,FqsjKg__';
 export default function ExploreScreen() {
   const insets = useSafeAreaInsets();
   const { palette, appearance, haptics } = useTheme();
+  const { isTablet, isLargeTablet, contentMaxWidth, horizontalPadding } = useTabletLayout();
+  const tabletContainerStyle = isTablet
+    ? { maxWidth: contentMaxWidth, width: '100%' as const, alignSelf: 'center' as const }
+    : undefined;
+  const tabletPadStyle = isTablet ? { paddingHorizontal: horizontalPadding } : undefined;
+  const albumCardSize = isTablet ? (isLargeTablet ? 192 : 176) : undefined;
+  const artistCardSize = isTablet ? (isLargeTablet ? 168 : 152) : undefined;
   const {
     currentTrack,
     isPlaying,
@@ -90,6 +98,7 @@ export default function ExploreScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.content,
+          tabletContainerStyle,
           {
             paddingTop: insets.top + Spacing.sm,
             paddingBottom: insets.bottom + BOTTOM_CLEARANCE,
@@ -105,7 +114,7 @@ export default function ExploreScreen() {
         }
       >
         {/* Header */}
-        <View style={styles.header}>
+        <View style={[styles.header, tabletPadStyle]}>
           <YumaPressable
             onPress={() => router.back()}
             style={[
@@ -129,24 +138,25 @@ export default function ExploreScreen() {
 
         {/* New Release Albums */}
         <View style={styles.section}>
-          <View style={styles.headerInset}>
+          <View style={[styles.headerInset, tabletPadStyle]}>
             <SectionHeader title="New Release Albums" />
           </View>
           {loading ? (
-            <ShimmerMediaCarousel count={4} />
+            <ShimmerMediaCarousel count={4} size={albumCardSize} />
           ) : explore?.newReleases && explore.newReleases.length > 0 ? (
             <FlatList
               horizontal
               data={explore.newReleases}
               keyExtractor={(item) => `nr_${item.id}`}
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.carouselContent}
+              contentContainerStyle={[styles.carouselContent, tabletPadStyle]}
               renderItem={({ item }) => (
                 <MediaCard
                   title={item.title}
                   subtitle={item.year ? `${item.artist} • ${item.year}` : item.artist}
                   imageUrl={item.thumbnailUrl}
                   kind="album"
+                  size={albumCardSize}
                   onPress={() =>
                     router.push({
                       pathname: '/album/[id]',
@@ -160,7 +170,7 @@ export default function ExploreScreen() {
         </View>
 
         {/* Top Charts Songs (Dynamic JioSaavn India Superhits Top 50) */}
-        <View style={styles.sectionPadded}>
+        <View style={[styles.sectionPadded, tabletPadStyle]}>
           <SectionHeader
             title="Top Charts"
             subtitle={chartsPlaylist?.name || 'India Superhits Top 50'}
@@ -201,7 +211,7 @@ export default function ExploreScreen() {
         {/* Top Artists (Dynamic JioSaavn Top Artists) */}
         {topArtists.length > 0 ? (
           <View style={styles.section}>
-            <View style={styles.headerInset}>
+            <View style={[styles.headerInset, tabletPadStyle]}>
               <SectionHeader title="Top Artists" subtitle="Popular on JioSaavn" />
             </View>
             <FlatList
@@ -209,7 +219,7 @@ export default function ExploreScreen() {
               data={topArtists}
               keyExtractor={(item) => `ta_${item.id}`}
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.carouselContent}
+              contentContainerStyle={[styles.carouselContent, tabletPadStyle]}
               renderItem={({ item }) => (
                 <MediaCard
                   title={item.name}
@@ -217,6 +227,7 @@ export default function ExploreScreen() {
                   imageUrl={item.thumbnailUrl}
                   kind="artist"
                   shape="round"
+                  size={artistCardSize}
                   onPress={() =>
                     router.push({
                       pathname: '/artist/[id]',

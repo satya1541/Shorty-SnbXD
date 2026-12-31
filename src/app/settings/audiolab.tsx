@@ -24,6 +24,7 @@ import {
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import {
   clearMonochromeCooldown,
   clearMonochromeSession,
@@ -54,6 +55,10 @@ const AUDIO_PASS_OPTIONS: {
 
 export default function AudioLabSettingsScreen() {
   const { palette, appearance, haptics } = useTheme();
+  const { isTablet, isLargeTablet } = useTabletLayout();
+  const tabletColumnStyle = isTablet
+    ? { maxWidth: isLargeTablet ? 760 : 680, width: '100%' as const, alignSelf: 'center' as const }
+    : null;
   const {
     audioLab,
     updateAudioLab,
@@ -131,7 +136,7 @@ export default function AudioLabSettingsScreen() {
       <AnimatedHomeBackground variant={appearance.homeBackground} />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         {/* Header */}
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, tabletColumnStyle]}>
           <YumaPressable
             onPress={() => {
               haptics.click();
@@ -156,7 +161,7 @@ export default function AudioLabSettingsScreen() {
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, tabletColumnStyle]}
           showsVerticalScrollIndicator={false}
         >
           {toastMsg ? (

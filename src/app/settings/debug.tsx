@@ -21,6 +21,7 @@ import {
   YumaPressable,
 } from '@/components/yds';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import {
   buildPlaybackDebugJsonExport,
   clearPlaybackDebugLogs,
@@ -82,6 +83,10 @@ function tagColor(tag: DebugLogTag, primary: string): string {
 
 export default function PlaybackDebugScreen() {
   const { palette, appearance, haptics } = useTheme();
+  const { isTablet, isLargeTablet } = useTabletLayout();
+  const tabletColumnStyle = isTablet
+    ? { maxWidth: isLargeTablet ? 760 : 680, width: '100%' as const, alignSelf: 'center' as const }
+    : null;
   const [enabled, setEnabled] = useState<boolean>(() => isPlaybackDebugEnabled());
   const [logs, setLogs] = useState<DebugLogEntry[]>(() => getPlaybackDebugLogs());
   const [filter, setFilter] = useState<FilterMode>('all');
@@ -208,7 +213,7 @@ export default function PlaybackDebugScreen() {
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <AnimatedHomeBackground variant={appearance.homeBackground} />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, tabletColumnStyle]}>
           <YumaPressable
             onPress={() => {
               haptics.click();
@@ -249,7 +254,7 @@ export default function PlaybackDebugScreen() {
           </YumaPressable>
         </View>
 
-        <View style={styles.controlsWrap}>
+        <View style={[styles.controlsWrap, tabletColumnStyle]}>
           {/* Master Toggle (default: OFF) */}
           <YumaGlassCard borderRadius={20} style={styles.toggleCard}>
             <View
@@ -344,7 +349,7 @@ export default function PlaybackDebugScreen() {
           ) : null}
         </View>
 
-        <View style={styles.filterRow}>
+        <View style={[styles.filterRow, tabletColumnStyle]}>
           <FlatList
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -392,7 +397,7 @@ export default function PlaybackDebugScreen() {
         <FlatList
           data={filtered}
           keyExtractor={(item) => String(item.id)}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[styles.listContent, tabletColumnStyle]}
           initialNumToRender={20}
           maxToRenderPerBatch={15}
           windowSize={5}

@@ -57,6 +57,7 @@ import {
 import { useAudio } from '@/contexts/AudioContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { songDao } from '@/db';
 import { InnerTube } from '@/services/api';
 import {
@@ -119,6 +120,7 @@ interface YumaSectionHeaderProps {
   mutedColor: string;
   accentColor: string;
   surfaceBg: string;
+  horizontalPadding?: number;
 }
 
 /**
@@ -138,11 +140,17 @@ const YumaSectionHeader = React.memo(function YumaSectionHeader({
   mutedColor,
   accentColor,
   surfaceBg,
+  horizontalPadding,
 }: YumaSectionHeaderProps) {
   const showThumb = Boolean(thumbnailUrl || fallbackIcon);
 
   const content = (
-    <View style={styles.yumaHeader}>
+    <View
+      style={[
+        styles.yumaHeader,
+        horizontalPadding != null ? { paddingHorizontal: horizontalPadding } : undefined,
+      ]}
+    >
       {showThumb ? (
         <View
           style={[
@@ -206,6 +214,8 @@ const SimilarRecShelfSection = React.memo(function SimilarRecShelfSection({
   accentColor,
   surfaceBg,
   renderShelfItem,
+  horizontalPadding,
+  containerStyle,
 }: {
   rec: SimilarRecommendation;
   textColor: string;
@@ -213,6 +223,8 @@ const SimilarRecShelfSection = React.memo(function SimilarRecShelfSection({
   accentColor: string;
   surfaceBg: string;
   renderShelfItem: (item: HomeShelfItem, shelfTracks: Track[], showPlayOverlay?: boolean) => React.ReactNode;
+  horizontalPadding?: number;
+  containerStyle?: { maxWidth: number | undefined; width: '100%'; alignSelf: 'center' };
 }) {
   const shelfTracks = useMemo(
     () =>
@@ -229,7 +241,7 @@ const SimilarRecShelfSection = React.memo(function SimilarRecShelfSection({
   );
 
   return (
-    <View style={styles.section}>
+    <View style={[styles.section, containerStyle]}>
       <YumaSectionHeader
         title={rec.seedTitle}
         label="Similar to"
@@ -239,6 +251,7 @@ const SimilarRecShelfSection = React.memo(function SimilarRecShelfSection({
         mutedColor={mutedColor}
         accentColor={accentColor}
         surfaceBg={surfaceBg}
+        horizontalPadding={horizontalPadding}
       />
       <FlatList
         horizontal
@@ -249,7 +262,10 @@ const SimilarRecShelfSection = React.memo(function SimilarRecShelfSection({
         maxToRenderPerBatch={4}
         windowSize={3}
         removeClippedSubviews={Platform.OS === 'android'}
-        contentContainerStyle={styles.carouselContent}
+        contentContainerStyle={[
+          styles.carouselContent,
+          horizontalPadding != null ? { paddingHorizontal: horizontalPadding } : undefined,
+        ]}
         renderItem={renderItem}
       />
     </View>
@@ -265,6 +281,8 @@ const RemoteHomeShelfSection = React.memo(function RemoteHomeShelfSection({
   surfaceBg,
   onPlayAll,
   renderShelfItem,
+  horizontalPadding,
+  containerStyle,
 }: {
   shelf: HomeShelf;
   shelfIdx: number;
@@ -274,6 +292,8 @@ const RemoteHomeShelfSection = React.memo(function RemoteHomeShelfSection({
   surfaceBg: string;
   onPlayAll: (tracks: Track[], title: string) => void;
   renderShelfItem: (item: HomeShelfItem, shelfTracks: Track[], showPlayOverlay?: boolean) => React.ReactNode;
+  horizontalPadding?: number;
+  containerStyle?: { maxWidth: number | undefined; width: '100%'; alignSelf: 'center' };
 }) {
   const shelfTracks = useMemo(
     () =>
@@ -300,7 +320,7 @@ const RemoteHomeShelfSection = React.memo(function RemoteHomeShelfSection({
 
   return (
     <RevealOnAppear revealKey={`shelf_${shelf.id}`} index={shelfIdx}>
-      <View style={styles.section}>
+      <View style={[styles.section, containerStyle]}>
         <YumaSectionHeader
           title={shelf.title}
           label={shelf.subtitle}
@@ -310,6 +330,7 @@ const RemoteHomeShelfSection = React.memo(function RemoteHomeShelfSection({
           mutedColor={mutedColor}
           accentColor={accentColor}
           surfaceBg={surfaceBg}
+          horizontalPadding={horizontalPadding}
         />
         <FlatList
           horizontal
@@ -320,7 +341,10 @@ const RemoteHomeShelfSection = React.memo(function RemoteHomeShelfSection({
           maxToRenderPerBatch={4}
           windowSize={3}
           removeClippedSubviews={Platform.OS === 'android'}
-          contentContainerStyle={styles.carouselContent}
+          contentContainerStyle={[
+            styles.carouselContent,
+            horizontalPadding != null ? { paddingHorizontal: horizontalPadding } : undefined,
+          ]}
           renderItem={renderItem}
         />
       </View>
@@ -333,6 +357,7 @@ const SHORTY_BRAND_ICON = require('../../../assets/images/home-header-icon.png')
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const { isTablet, isLargeTablet, contentMaxWidth, horizontalPadding } = useTabletLayout();
   const { palette, appearance, haptics } = useTheme();
   const { activeAccount, isSignedIn } = useAuth();
   const {
@@ -344,8 +369,23 @@ export default function HomeScreen() {
     openTrackActions,
   } = useAudio();
 
-  const cardWidth = useMemo(() => computeCardWidth(width), [width]);
-  const artistSize = useMemo(() => computeArtistSize(cardWidth), [cardWidth]);
+  const cardWidth = useMemo(
+    () => (isTablet ? (isLargeTablet ? 196 : 180) : computeCardWidth(width)),
+    [isLargeTablet, isTablet, width]
+  );
+  const artistSize = useMemo(
+    () => (isTablet ? (isLargeTablet ? 168 : 154) : computeArtistSize(cardWidth)),
+    [cardWidth, isLargeTablet, isTablet]
+  );
+  const tabletContainerStyle = useMemo(
+    () =>
+      isTablet
+        ? { maxWidth: contentMaxWidth, width: '100%' as const, alignSelf: 'center' as const }
+        : undefined,
+    [contentMaxWidth, isTablet]
+  );
+  const tabletPadStyle = isTablet ? { paddingHorizontal: horizontalPadding } : undefined;
+  const tabletHPad = isTablet ? horizontalPadding : undefined;
   const forgottenColumnWidth = useMemo(() => {
     const candidate = width * 0.475 >= 320 ? width * 0.475 : width * 0.88;
     return Math.round(Math.min(420, Math.max(268, candidate)));
@@ -1039,6 +1079,8 @@ export default function HomeScreen() {
             <View
               style={[
                 styles.topBarOverlay,
+                tabletContainerStyle,
+                tabletPadStyle,
                 { paddingTop: insets.top + Spacing.xs + 4 },
               ]}
             >
@@ -1115,7 +1157,7 @@ export default function HomeScreen() {
             />
           </View>
         ) : (
-          <View style={styles.topBar}>
+          <View style={[styles.topBar, tabletContainerStyle, tabletPadStyle]}>
             <View style={styles.brandInline}>
               <Image
                 source={SHORTY_BRAND_ICON}
@@ -1169,14 +1211,14 @@ export default function HomeScreen() {
 
         {/* Loading shimmer when hero has not loaded yet */}
         {loadingFeed && !isFilterActive && heroSource.length === 0 ? (
-          <View style={styles.section}>
+          <View style={[styles.section, tabletContainerStyle]}>
             <ShimmerHeroCard />
           </View>
         ) : null}
 
         {/* Category / Mood Filter Chips (respects showHomeCategoryChips toggle) */}
         {appearance.showHomeCategoryChips && chips.length > 0 ? (
-          <View style={styles.chipsOuterWrap}>
+          <View style={[styles.chipsOuterWrap, tabletContainerStyle, tabletPadStyle]}>
             <View
               style={[
                 styles.chipsGlassBar,
@@ -1234,7 +1276,7 @@ export default function HomeScreen() {
 
         {/* Logged-out Guest Sign-In Banner (ONLY shown when NOT signed in) */}
         {!isSignedIn && !isFilterActive ? (
-          <View style={styles.sectionPadded}>
+          <View style={[styles.sectionPadded, tabletContainerStyle, tabletPadStyle]}>
             <YumaGlassCard borderRadius={22} style={styles.signInBanner}>
               <LinearGradient
                 colors={[
@@ -1279,11 +1321,15 @@ export default function HomeScreen() {
         ) : null}
 
         {/* Compact Recap Story Entry Card */}
-        {!isFilterActive ? <RecapHomeEntryCard /> : null}
+        {!isFilterActive ? (
+          <View style={tabletContainerStyle}>
+            <RecapHomeEntryCard />
+          </View>
+        ) : null}
 
         {/* Speed Dial (YumaPlayer SpeedDialSection.kt surface card + 3x3 paged grid) */}
         {!isFilterActive && speedDialItems.length > 0 ? (
-          <View style={styles.section}>
+          <View style={[styles.section, tabletContainerStyle]}>
             <YumaSectionHeader
               title="Speed dial"
               label="Pinned favorites"
@@ -1291,8 +1337,9 @@ export default function HomeScreen() {
               mutedColor={palette.onSurfaceVariant}
               accentColor={palette.primary}
               surfaceBg={palette.surfaceContainerHigh}
+              horizontalPadding={tabletHPad}
             />
-            <View style={styles.sectionPadded}>
+            <View style={[styles.sectionPadded, tabletPadStyle]}>
               <SpeedDialGrid
                 items={speedDialItems}
                 onItemPress={(item) => handleOpenShelfItem(item)}
@@ -1308,8 +1355,8 @@ export default function HomeScreen() {
         appearance.quickPicksMode !== 'dont_show' &&
         appearance.quickPicksDisplayMode === 'card' &&
         distinctQuickPicks.length > 0 ? (
-          <View style={styles.section}>
-            <View style={styles.quickPicksHeader}>
+          <View style={[styles.section, tabletContainerStyle]}>
+            <View style={[styles.quickPicksHeader, tabletPadStyle]}>
               <Text
                 numberOfLines={1}
                 style={[styles.quickPicksTitle, { color: palette.onSurface }]}
@@ -1347,7 +1394,7 @@ export default function HomeScreen() {
               removeClippedSubviews={Platform.OS === 'android'}
               snapToInterval={quickPicksCardWidth + 12}
               decelerationRate="fast"
-              contentContainerStyle={styles.quickPicksCardScroll}
+              contentContainerStyle={[styles.quickPicksCardScroll, tabletPadStyle]}
               renderItem={renderQuickPicksCardItem}
             />
           </View>
@@ -1357,8 +1404,8 @@ export default function HomeScreen() {
         {!isFilterActive &&
         appearance.quickPicksMode !== 'dont_show' &&
         appearance.quickPicksDisplayMode === 'list' ? (
-          <View style={styles.section}>
-            <View style={styles.quickPicksHeader}>
+          <View style={[styles.section, tabletContainerStyle]}>
+            <View style={[styles.quickPicksHeader, tabletPadStyle]}>
               <Text
                 numberOfLines={1}
                 style={[styles.quickPicksTitle, { color: palette.onSurface }]}
@@ -1396,7 +1443,7 @@ export default function HomeScreen() {
             </View>
 
             {loadingLocal ? (
-              <View style={styles.sectionPadded}>
+              <View style={[styles.sectionPadded, tabletPadStyle]}>
                 <ShimmerSongRows count={4} />
               </View>
             ) : quickPicksColumns.length > 0 ? (
@@ -1412,11 +1459,11 @@ export default function HomeScreen() {
                 removeClippedSubviews={Platform.OS === 'android'}
                 snapToInterval={quickPicksColumnWidth + 8}
                 decelerationRate="fast"
-                contentContainerStyle={styles.quickPicksScroll}
+                contentContainerStyle={[styles.quickPicksScroll, tabletPadStyle]}
                 renderItem={renderQuickPicksColItem}
               />
             ) : (
-              <View style={styles.sectionPadded}>
+              <View style={[styles.sectionPadded, tabletPadStyle]}>
                 <YumaGlassCard borderRadius={Radius.segmentOuter} style={styles.emptyCard}>
                   <Text style={[styles.emptyTitle, { color: palette.onSurface }]}>
                     Start playing to tune Quick Picks
@@ -1444,7 +1491,7 @@ export default function HomeScreen() {
 
         {/* Keep Listening (14d songs/albums/artists) */}
         {!isFilterActive && keepListening.length > 0 ? (
-          <View style={styles.section}>
+          <View style={[styles.section, tabletContainerStyle]}>
             <YumaSectionHeader
               title="Keep listening"
               label="Last 14 days"
@@ -1452,6 +1499,7 @@ export default function HomeScreen() {
               mutedColor={palette.onSurfaceVariant}
               accentColor={palette.primary}
               surfaceBg={palette.surfaceContainerHigh}
+              horizontalPadding={tabletHPad}
             />
             <FlatList
               horizontal
@@ -1462,7 +1510,7 @@ export default function HomeScreen() {
               maxToRenderPerBatch={4}
               windowSize={3}
               removeClippedSubviews={Platform.OS === 'android'}
-              contentContainerStyle={styles.carouselContent}
+              contentContainerStyle={[styles.carouselContent, tabletPadStyle]}
               renderItem={renderKeepListeningItem}
             />
           </View>
@@ -1470,7 +1518,7 @@ export default function HomeScreen() {
 
         {/* Community / Featured Playlists (Fanned 3-cover collage carousel) */}
         {!isFilterActive && communityShelf && communityCards.length > 0 ? (
-          <View style={styles.section}>
+          <View style={[styles.section, tabletContainerStyle]}>
             <YumaSectionHeader
               title={communityShelf.title}
               label="Featured playlists"
@@ -1478,6 +1526,7 @@ export default function HomeScreen() {
               mutedColor={palette.onSurfaceVariant}
               accentColor={palette.primary}
               surfaceBg={palette.surfaceContainerHigh}
+              horizontalPadding={tabletHPad}
             />
             <CommunityPlaylistCarousel
               items={communityCards}
@@ -1499,7 +1548,7 @@ export default function HomeScreen() {
 
         {/* Account Playlists (YumaPlayer HomeAccountSections.kt - ONLY when signed in) */}
         {!isFilterActive && isSignedIn && accountPlaylists.length > 0 ? (
-          <View style={styles.section}>
+          <View style={[styles.section, tabletContainerStyle]}>
             <YumaSectionHeader
               title={activeAccount?.name || 'Account'}
               label="Your YouTube playlists"
@@ -1511,6 +1560,7 @@ export default function HomeScreen() {
               mutedColor={palette.onSurfaceVariant}
               accentColor={palette.primary}
               surfaceBg={palette.surfaceContainerHigh}
+              horizontalPadding={tabletHPad}
             />
             <FlatList
               horizontal
@@ -1521,7 +1571,7 @@ export default function HomeScreen() {
               maxToRenderPerBatch={4}
               windowSize={3}
               removeClippedSubviews={Platform.OS === 'android'}
-              contentContainerStyle={styles.carouselContent}
+              contentContainerStyle={[styles.carouselContent, tabletPadStyle]}
               renderItem={renderAccountPlaylistItem}
             />
           </View>
@@ -1529,7 +1579,7 @@ export default function HomeScreen() {
 
         {/* Forgotten Favorites (Horizontal snapping track grid, up to 4 rows per column) */}
         {!isFilterActive && forgottenColumns.length > 0 ? (
-          <View style={styles.section}>
+          <View style={[styles.section, tabletContainerStyle]}>
             <YumaSectionHeader
               title="Forgotten favorites"
               label="Revisit tracks you loved"
@@ -1537,6 +1587,7 @@ export default function HomeScreen() {
               mutedColor={palette.onSurfaceVariant}
               accentColor={palette.primary}
               surfaceBg={palette.surfaceContainerHigh}
+              horizontalPadding={tabletHPad}
             />
             <FlatList
               horizontal
@@ -1550,7 +1601,7 @@ export default function HomeScreen() {
               removeClippedSubviews={Platform.OS === 'android'}
               snapToInterval={forgottenColumnWidth + 12}
               decelerationRate="fast"
-              contentContainerStyle={styles.forgottenScroll}
+              contentContainerStyle={[styles.forgottenScroll, tabletPadStyle]}
               renderItem={renderForgottenColItem}
             />
           </View>
@@ -1567,18 +1618,21 @@ export default function HomeScreen() {
               accentColor={palette.primary}
               surfaceBg={palette.surfaceContainerHigh}
               renderShelfItem={renderShelfItem}
+              horizontalPadding={tabletHPad}
+              containerStyle={tabletContainerStyle}
             />
           ))}
 
         {/* YouTube Music Home Feed Shelves */}
         {loadingFeed && filteredRemoteShelves.length === 0 ? (
-          <View style={styles.section}>
+          <View style={[styles.section, tabletContainerStyle]}>
             <YumaSectionHeader
               title="Discover"
               textColor={palette.onSurface}
               mutedColor={palette.onSurfaceVariant}
               accentColor={palette.primary}
               surfaceBg={palette.surfaceContainerHigh}
+              horizontalPadding={tabletHPad}
             />
             <ShimmerMediaCarousel count={4} size={cardWidth} />
           </View>
@@ -1594,6 +1648,8 @@ export default function HomeScreen() {
               surfaceBg={palette.surfaceContainerHigh}
               onPlayAll={handlePlayShelfAll}
               renderShelfItem={renderShelfItem}
+              horizontalPadding={tabletHPad}
+              containerStyle={tabletContainerStyle}
             />
           ))
         )}

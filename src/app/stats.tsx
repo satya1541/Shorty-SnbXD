@@ -36,6 +36,7 @@ import {
 } from '@/components/yds';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { songDao } from '@/db';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
@@ -74,6 +75,10 @@ function formatHour(hour: number): string {
 export default function StatsScreen() {
   const { palette, haptics } = useTheme();
   const { playTrack } = useAudio();
+  const { isTablet, contentMaxWidth } = useTabletLayout();
+  const tabletContainerStyle = isTablet
+    ? { maxWidth: contentMaxWidth, width: '100%' as const, alignSelf: 'center' as const }
+    : null;
 
   const [periodDays, setPeriodDays] = useState<PeriodDays>(30);
   const [stats, setStats] = useState<RecapStats | null>(null);
@@ -150,7 +155,7 @@ export default function StatsScreen() {
 
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         {/* Header */}
-        <View style={styles.header}>
+        <View style={[styles.header, tabletContainerStyle]}>
           <YumaPressable
             onPress={() => {
               haptics.click();
@@ -196,7 +201,7 @@ export default function StatsScreen() {
         </View>
 
         {/* Period Selector */}
-        <View style={styles.chipsRow}>
+        <View style={[styles.chipsRow, tabletContainerStyle]}>
           {PERIOD_OPTIONS.map((opt) => (
             <YumaChip
               key={opt.days}
@@ -214,11 +219,11 @@ export default function StatsScreen() {
         </View>
 
         {loading ? (
-          <View style={styles.centerState}>
+          <View style={[styles.centerState, tabletContainerStyle]}>
             <YumaArcLoader size="lg" color={palette.primary} />
           </View>
         ) : !stats || stats.totalPlays === 0 ? (
-          <View style={styles.centerState}>
+          <View style={[styles.centerState, tabletContainerStyle]}>
             <YumaGlassCard style={styles.emptyCard}>
               <Headphones size={36} color={palette.primary} />
               <Text style={[styles.emptyTitle, { color: palette.onSurface }]}>
@@ -232,32 +237,32 @@ export default function StatsScreen() {
         ) : (
           <ScrollView
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={[styles.scrollContent, tabletContainerStyle]}
           >
             {/* Summary Grid */}
-            <View style={styles.kpiGrid}>
-              <YumaGlassCard style={styles.kpiTile}>
+            <View style={[styles.kpiGrid, isTablet && styles.kpiGridTablet]}>
+              <YumaGlassCard style={[styles.kpiTile, isTablet && styles.kpiTileTablet]}>
                 <Clock size={18} color={palette.primary} />
                 <Text style={[styles.kpiVal, { color: palette.onSurface }]}>
                   {stats.totalListeningMinutes.toLocaleString()}
                 </Text>
                 <Text style={[styles.kpiLbl, { color: palette.onSurfaceVariant }]}>Minutes</Text>
               </YumaGlassCard>
-              <YumaGlassCard style={styles.kpiTile}>
+              <YumaGlassCard style={[styles.kpiTile, isTablet && styles.kpiTileTablet]}>
                 <TrendingUp size={18} color={palette.secondary} />
                 <Text style={[styles.kpiVal, { color: palette.onSurface }]}>
                   {stats.totalPlays.toLocaleString()}
                 </Text>
                 <Text style={[styles.kpiLbl, { color: palette.onSurfaceVariant }]}>Plays</Text>
               </YumaGlassCard>
-              <YumaGlassCard style={styles.kpiTile}>
+              <YumaGlassCard style={[styles.kpiTile, isTablet && styles.kpiTileTablet]}>
                 <Disc3 size={18} color={palette.tertiary} />
                 <Text style={[styles.kpiVal, { color: palette.onSurface }]}>
                   {stats.uniqueTracks.toLocaleString()}
                 </Text>
                 <Text style={[styles.kpiLbl, { color: palette.onSurfaceVariant }]}>Tracks</Text>
               </YumaGlassCard>
-              <YumaGlassCard style={styles.kpiTile}>
+              <YumaGlassCard style={[styles.kpiTile, isTablet && styles.kpiTileTablet]}>
                 <Flame size={18} color="#FB923C" />
                 <Text style={[styles.kpiVal, { color: palette.onSurface }]}>
                   {stats.longestStreakDays ?? 0}d
@@ -308,87 +313,88 @@ export default function StatsScreen() {
               </YumaGlassCard>
             ) : null}
 
-            {/* Weekday Activity Chart */}
-            <YumaGlassCard style={styles.sectionCard}>
-              <View style={styles.sectionHeaderBetween}>
-                <Text style={[styles.sectionTitle, { color: palette.onSurface }]}>
-                  Weekly Activity
-                </Text>
-                <Text style={[styles.sectionHint, { color: palette.primary }]}>
-                  Peak: {WEEKDAY_FULL[weekdayData.peakIdx]}
-                </Text>
-              </View>
-              <View style={styles.barRow}>
-                {weekdayData.values.map((ms, idx) => {
-                  const pct = Math.max(0.06, ms / weekdayData.max);
-                  const isPeak = idx === weekdayData.peakIdx && ms > 0;
-                  return (
-                    <View key={idx} style={styles.barCol}>
-                      <View style={styles.barTrack}>
-                        <View
+            {/* Weekday Activity & 24-Hour Listening Rhythm */}
+            <View style={isTablet ? styles.chartsRowTablet : styles.chartsStack}>
+              <YumaGlassCard style={[styles.sectionCard, isTablet && styles.chartCardTablet]}>
+                <View style={styles.sectionHeaderBetween}>
+                  <Text style={[styles.sectionTitle, { color: palette.onSurface }]}>
+                    Weekly Activity
+                  </Text>
+                  <Text style={[styles.sectionHint, { color: palette.primary }]}>
+                    Peak: {WEEKDAY_FULL[weekdayData.peakIdx]}
+                  </Text>
+                </View>
+                <View style={styles.barRow}>
+                  {weekdayData.values.map((ms, idx) => {
+                    const pct = Math.max(0.06, ms / weekdayData.max);
+                    const isPeak = idx === weekdayData.peakIdx && ms > 0;
+                    return (
+                      <View key={idx} style={styles.barCol}>
+                        <View style={styles.barTrack}>
+                          <View
+                            style={[
+                              styles.barFill,
+                              {
+                                height: `${Math.round(pct * 100)}%`,
+                                backgroundColor: isPeak
+                                  ? palette.primary
+                                  : hexToRgba(palette.onSurface, 0.25),
+                              },
+                            ]}
+                          />
+                        </View>
+                        <Text
                           style={[
-                            styles.barFill,
-                            {
-                              height: `${Math.round(pct * 100)}%`,
-                              backgroundColor: isPeak
-                                ? palette.primary
-                                : hexToRgba(palette.onSurface, 0.25),
-                            },
+                            styles.barLabel,
+                            { color: isPeak ? palette.primary : palette.onSurfaceVariant },
                           ]}
-                        />
+                        >
+                          {WEEKDAYS[idx]}
+                        </Text>
                       </View>
-                      <Text
-                        style={[
-                          styles.barLabel,
-                          { color: isPeak ? palette.primary : palette.onSurfaceVariant },
-                        ]}
-                      >
-                        {WEEKDAYS[idx]}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </View>
-            </YumaGlassCard>
+                    );
+                  })}
+                </View>
+              </YumaGlassCard>
 
-            {/* 24-Hour Listening Rhythm */}
-            <YumaGlassCard style={styles.sectionCard}>
-              <View style={styles.sectionHeaderBetween}>
-                <Text style={[styles.sectionTitle, { color: palette.onSurface }]}>
-                  Daily Rhythm
-                </Text>
-                <Text style={[styles.sectionHint, { color: palette.secondary }]}>
-                  Peak: {formatHour(hourlyData.peakHour)}
-                </Text>
-              </View>
-              <View style={styles.hourBarRow}>
-                {hourlyData.values.map((ms, h) => {
-                  const pct = Math.max(0.08, ms / hourlyData.max);
-                  const isPeak = h === hourlyData.peakHour && ms > 0;
-                  return (
-                    <View
-                      key={h}
-                      style={[
-                        styles.hourBar,
-                        {
-                          height: `${Math.round(pct * 100)}%`,
-                          backgroundColor: isPeak
-                            ? palette.secondary
-                            : hexToRgba(palette.onSurface, 0.22),
-                        },
-                      ]}
-                    />
-                  );
-                })}
-              </View>
-              <View style={styles.hourLabelsRow}>
-                <Text style={[styles.hourLabel, { color: palette.onSurfaceVariant }]}>12a</Text>
-                <Text style={[styles.hourLabel, { color: palette.onSurfaceVariant }]}>6a</Text>
-                <Text style={[styles.hourLabel, { color: palette.onSurfaceVariant }]}>12p</Text>
-                <Text style={[styles.hourLabel, { color: palette.onSurfaceVariant }]}>6p</Text>
-                <Text style={[styles.hourLabel, { color: palette.onSurfaceVariant }]}>11p</Text>
-              </View>
-            </YumaGlassCard>
+              <YumaGlassCard style={[styles.sectionCard, isTablet && styles.chartCardTablet]}>
+                <View style={styles.sectionHeaderBetween}>
+                  <Text style={[styles.sectionTitle, { color: palette.onSurface }]}>
+                    Daily Rhythm
+                  </Text>
+                  <Text style={[styles.sectionHint, { color: palette.secondary }]}>
+                    Peak: {formatHour(hourlyData.peakHour)}
+                  </Text>
+                </View>
+                <View style={styles.hourBarRow}>
+                  {hourlyData.values.map((ms, h) => {
+                    const pct = Math.max(0.08, ms / hourlyData.max);
+                    const isPeak = h === hourlyData.peakHour && ms > 0;
+                    return (
+                      <View
+                        key={h}
+                        style={[
+                          styles.hourBar,
+                          {
+                            height: `${Math.round(pct * 100)}%`,
+                            backgroundColor: isPeak
+                              ? palette.secondary
+                              : hexToRgba(palette.onSurface, 0.22),
+                          },
+                        ]}
+                      />
+                    );
+                  })}
+                </View>
+                <View style={styles.hourLabelsRow}>
+                  <Text style={[styles.hourLabel, { color: palette.onSurfaceVariant }]}>12a</Text>
+                  <Text style={[styles.hourLabel, { color: palette.onSurfaceVariant }]}>6a</Text>
+                  <Text style={[styles.hourLabel, { color: palette.onSurfaceVariant }]}>12p</Text>
+                  <Text style={[styles.hourLabel, { color: palette.onSurfaceVariant }]}>6p</Text>
+                  <Text style={[styles.hourLabel, { color: palette.onSurfaceVariant }]}>11p</Text>
+                </View>
+              </YumaGlassCard>
+            </View>
 
             {/* Repeat Highlight */}
             {stats.repeatTrack ? (
@@ -556,11 +562,28 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: Spacing.sm,
   },
+  kpiGridTablet: {
+    flexWrap: 'nowrap',
+  },
   kpiTile: {
     width: '48.5%',
     padding: Spacing.md,
     alignItems: 'center',
     gap: 4,
+  },
+  kpiTileTablet: {
+    width: undefined,
+    flex: 1,
+  },
+  chartsStack: {
+    gap: Spacing.md,
+  },
+  chartsRowTablet: {
+    flexDirection: 'row',
+    gap: Spacing.md,
+  },
+  chartCardTablet: {
+    flex: 1,
   },
   kpiVal: {
     fontFamily: FontFamily.extrabold,
