@@ -13,7 +13,6 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/contexts/ThemeContext';
-import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius } from '@/theme/tokens';
 
@@ -93,7 +92,6 @@ export function NetworkStatusBanner() {
       hideTimerRef.current = null;
     }
     setStatus('offline');
-    logPlaybackDebug('NETWORK', 'Connection lost (offline)', `failCount=${failCountRef.current}`);
     if (appearance.reduceMotion) {
       visibleSV.value = 1;
       revealSV.value = 0;
@@ -109,7 +107,6 @@ export function NetworkStatusBanner() {
       hideTimerRef.current = null;
     }
     setStatus('reconnected');
-    logPlaybackDebug('NETWORK', 'Connection restored (back online)');
     if (appearance.reduceMotion) {
       visibleSV.value = 1;
       revealSV.value = 1;

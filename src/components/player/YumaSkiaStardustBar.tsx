@@ -289,64 +289,76 @@ export function YumaSkiaStardustBar({
   const coreRadius = useDerivedValue(() => trackHeightSV.value * 0.32);
   const tipOpacity = useDerivedValue(() => (fillWidth.value > 0.5 ? 1 : 0));
 
-  if (width <= 0) {
-    return <View style={[styles.placeholder, { height: containerHeight }]} />;
-  }
+  const safeWidth = Number.isFinite(width) && width > 0 ? width : 0;
+  const shouldMountCanvas = isExpanded && isAppActive && safeWidth > 0;
 
   return (
-    <Canvas pointerEvents="none" style={{ width, height: containerHeight }}>
-      {/* Inactive capsule track */}
-      <RoundedRect
-        x={0}
-        y={trackTop}
-        width={width}
-        height={trackHeightSV}
-        r={trackRadius}
-        color={inactiveColor}
+    <View
+      pointerEvents="none"
+      style={[styles.placeholder, { height: containerHeight, justifyContent: 'center' }]}
+    >
+      {/* Always-visible base capsule track so the progress bar can never vanish
+          even before layout finishes or if Android recreates the Skia GPU surface. */}
+      <View
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          height: REST_HEIGHT,
+          borderRadius: REST_HEIGHT / 2,
+          backgroundColor: inactiveColor,
+        }}
       />
 
-      {/* Clipped active capsule with 3-stop gradient, 48 stars & two-layer glow tip */}
-      <Group clip={capsuleClip}>
-        <RoundedRect
-          x={0}
-          y={trackTop}
-          width={fillWidth}
-          height={trackHeightSV}
-          r={trackRadius}
+      {shouldMountCanvas ? (
+        <Canvas
+          pointerEvents="none"
+          style={{ width: safeWidth, height: containerHeight }}
         >
-          <LinearGradient
-            start={vec(0, 0)}
-            end={vec(width, 0)}
-            colors={gradientColors}
-            positions={[0, 0.6, 1]}
-          />
-        </RoundedRect>
+          {/* Clipped active capsule with 3-stop gradient, 48 stars & two-layer glow tip */}
+          <Group clip={capsuleClip}>
+            <RoundedRect
+              x={0}
+              y={trackTop}
+              width={fillWidth}
+              height={trackHeightSV}
+              r={trackRadius}
+            >
+              <LinearGradient
+                start={vec(0, 0)}
+                end={vec(safeWidth, 0)}
+                colors={gradientColors}
+                positions={[0, 0.6, 1]}
+              />
+            </RoundedRect>
 
-        {SEEDS.map((seed, idx) => (
-          <SkiaStar
-            key={idx}
-            seed={seed}
-            width={width}
-            containerHeight={containerHeight}
-            ratioSV={ratioSV}
-            trackHeightSV={trackHeightSV}
-            timeSecSV={timeSecSV}
-          />
-        ))}
+            {SEEDS.map((seed, idx) => (
+              <SkiaStar
+                key={idx}
+                seed={seed}
+                width={safeWidth}
+                containerHeight={containerHeight}
+                ratioSV={ratioSV}
+                trackHeightSV={trackHeightSV}
+                timeSecSV={timeSecSV}
+              />
+            ))}
 
-        {/* Two-layer radial glow playhead tip */}
-        <Group opacity={tipOpacity}>
-          <Circle c={tipCenter} r={glowRadius}>
-            <RadialGradient
-              c={tipCenter}
-              r={glowRadius}
-              colors={['rgba(255,255,255,0.28)', 'rgba(255,255,255,0)']}
-            />
-          </Circle>
-          <Circle c={tipCenter} r={coreRadius} color="#FFFFFF" />
-        </Group>
-      </Group>
-    </Canvas>
+            {/* Two-layer radial glow playhead tip */}
+            <Group opacity={tipOpacity}>
+              <Circle c={tipCenter} r={glowRadius}>
+                <RadialGradient
+                  c={tipCenter}
+                  r={glowRadius}
+                  colors={['rgba(255,255,255,0.28)', 'rgba(255,255,255,0)']}
+                />
+              </Circle>
+              <Circle c={tipCenter} r={coreRadius} color="#FFFFFF" />
+            </Group>
+          </Group>
+        </Canvas>
+      ) : null}
+    </View>
   );
 }
 

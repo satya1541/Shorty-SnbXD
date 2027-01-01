@@ -43,13 +43,13 @@ const AUDIO_PASS_OPTIONS: {
 }[] = [
   {
     mode: 'song_rate',
-    title: 'Song Rate',
-    description: 'Default clean Android output with zero DSP (no USB override)',
+    title: 'Standard',
+    description: 'Clean, normal sound with no extra changes',
   },
   {
     mode: 'bit_perfect',
-    title: 'Bit-Perfect USB DAC',
-    description: 'Android 14+ USB DAC only — bypasses OS mixer when supported',
+    title: 'Direct USB Audio',
+    description: 'Best quality for wired USB headphones (Android 14+)',
   },
 ];
 
@@ -108,13 +108,13 @@ export default function AudioLabSettingsScreen() {
       const result = await setAudioPassMode(mode);
       if (tapId !== passModeTapRef.current) return;
       if (mode === 'song_rate') {
-        showToast('Song Rate active — clean default output');
+        showToast('Standard sound active');
       } else if (result.applied && result.appliedMode === mode) {
-        showToast('Bit-Perfect USB DAC active');
+        showToast('Direct USB Audio active');
       } else {
         showToast(
           result.reason ??
-            'Bit-Perfect USB DAC requires an Android 14+ build with a USB DAC.'
+            'Direct USB Audio needs Android 14+ and wired USB headphones.'
         );
       }
     },
@@ -125,7 +125,7 @@ export default function AudioLabSettingsScreen() {
     haptics.light();
     await clearMonochromeSession();
     clearMonochromeCooldown();
-    showToast('Monochrome session cleared');
+    showToast('Quality verification cleared');
   }, [haptics, showToast]);
 
   const activePassMode: AudioPassMode =
@@ -152,10 +152,10 @@ export default function AudioLabSettingsScreen() {
           </YumaPressable>
           <View style={styles.topTitleWrap}>
             <Text style={[styles.topTitle, { color: palette.onSurface }]}>
-              AudioLab & Lossless
+              Sound Quality
             </Text>
             <Text style={[styles.topSubtitle, { color: palette.onSurfaceVariant }]}>
-              Raw uncompressed FLAC & output routing
+              Best audio quality & output device
             </Text>
           </View>
         </View>
@@ -179,13 +179,13 @@ export default function AudioLabSettingsScreen() {
           {/* Lossless FLAC & Monochrome */}
           <View style={styles.section}>
             <SectionHeader
-              title="Lossless FLAC (Monochrome)"
-              subtitle="Zero DSP · Verify once per session"
+              title="High-Quality Audio"
+              subtitle="Original studio quality when available"
             />
             <YumaSegmentGroup>
               <YumaSwitchRow
-                title="Prefer Lossless FLAC"
-                description="Try Monochrome FLAC before JioSaavn 320k AAC & YouTube Opus"
+                title="Play Highest Quality"
+                description="Always pick the clearest sound available for each song"
                 icon={<Radio size={22} color={palette.primary} />}
                 checked={audioLab.flacEnabled}
                 onCheckedChange={(checked) => void updateAudioLab({ flacEnabled: checked })}
@@ -195,7 +195,7 @@ export default function AudioLabSettingsScreen() {
                 <YumaGlassCard style={styles.innerPanel}>
                   <View style={styles.inputGroup}>
                     <Text style={[styles.inputLabel, { color: palette.onSurfaceVariant }]}>
-                      Monochrome Session
+                      Quality Verification
                     </Text>
                     <View
                       style={[
@@ -217,7 +217,7 @@ export default function AudioLabSettingsScreen() {
                         <Text style={[styles.providerDesc, { color: palette.onSurfaceVariant }]}>
                           {monoStatus.active
                             ? `Expires in ~${Math.max(1, Math.round(monoStatus.remainingSec / 60))} min`
-                            : 'Complete the check once to unlock Monochrome FLAC'}
+                            : 'Verify once to unlock highest-quality songs'}
                         </Text>
                       </View>
                       {monoStatus.active ? (
@@ -238,7 +238,7 @@ export default function AudioLabSettingsScreen() {
                     >
                       <ShieldCheck size={17} color={palette.onPrimary} />
                       <Text style={[styles.eqActionText, { color: palette.onPrimary }]}>
-                        {monoStatus.active ? 'Re-verify Monochrome' : 'Verify Monochrome'}
+                        {monoStatus.active ? 'Verify Again' : 'Verify Now'}
                       </Text>
                     </YumaPressable>
                   </View>
@@ -250,8 +250,8 @@ export default function AudioLabSettingsScreen() {
           {/* AudioPass / USB DAC */}
           <View style={styles.section}>
             <SectionHeader
-              title="Output Routing"
-              subtitle="Zero DSP · USB DAC bypass on Android 14+"
+              title="Audio Output"
+              subtitle="Choose how sound plays on your device"
             />
             <YumaSegmentGroup>
               {AUDIO_PASS_OPTIONS.map((opt) => (
@@ -274,8 +274,8 @@ export default function AudioLabSettingsScreen() {
                 />
               ))}
               <YumaPreferenceRow
-                title="Open Output Switcher"
-                description={deviceName ? `Active: ${deviceName}` : 'Switch speaker, Bluetooth or USB DAC'}
+                title="Change Output Device"
+                description={deviceName ? `Playing on: ${deviceName}` : 'Phone speaker, Bluetooth, or wired headphones'}
                 icon={<Speaker size={22} color={palette.primary} />}
                 showChevron
                 onPress={() => {
@@ -293,7 +293,7 @@ export default function AudioLabSettingsScreen() {
           onVerified={() => {
             clearMonochromeCooldown();
             setMonoStatus(getMonochromeSessionStatus());
-            showToast('Monochrome verified — FLAC active');
+            showToast('Verified — highest quality active');
           }}
         />
       </SafeAreaView>

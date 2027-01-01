@@ -128,16 +128,25 @@ interface CarouselEntry {
 
 function CanvasVideoLayer({
   url,
-  dimOpacity = 0.42,
+  dimOpacity = 0.1,
   active = true,
+  keepVisibleWhenPaused = false,
+  onFirstFrame,
+  onVideoError,
 }: {
   url: string;
   dimOpacity?: number;
   active?: boolean;
+  keepVisibleWhenPaused?: boolean;
+  onFirstFrame?: (url: string) => void;
+  onVideoError?: (url: string) => void;
 }) {
   const [isAppActive, setIsAppActive] = useState<boolean>(
     () => (AppState.currentState ?? 'active') === 'active'
   );
+  const [readyUrl, setReadyUrl] = useState<string | null>(null);
+  const fadeSV = useSharedValue(0);
+  const reportedReadyRef = useRef<string | null>(null);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
@@ -146,7 +155,19 @@ function CanvasVideoLayer({
     return () => sub.remove();
   }, []);
 
+  useEffect(() => {
+    reportedReadyRef.current = null;
+  }, [url]);
+
+  const isFrameReady = readyUrl === url;
   const shouldPlay = active && isAppActive;
+  const shouldShowVideo = isFrameReady && isAppActive && (keepVisibleWhenPaused || shouldPlay);
+  useEffect(() => {
+    fadeSV.value = withTiming(shouldShowVideo ? 1 : 0, {
+      duration: shouldShowVideo ? 420 : 380,
+    });
+  }, [fadeSV, shouldShowVideo]);
+
   const shouldPlayRef = useRef<boolean>(shouldPlay);
   useEffect(() => {
     shouldPlayRef.current = shouldPlay;
@@ -180,6 +201,17 @@ function CanvasVideoLayer({
   });
 
   useEffect(() => {
+    const sub = player.addListener('statusChange', ({ status }) => {
+      if (status === 'error') {
+        onVideoError?.(url);
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [onVideoError, player, url]);
+
+  useEffect(() => {
     try {
       if (shouldPlay) {
         player.play();
@@ -191,12 +223,25 @@ function CanvasVideoLayer({
     }
   }, [player, shouldPlay]);
 
+  const handleFirstFrame = useCallback(() => {
+    if (reportedReadyRef.current === url) return;
+    reportedReadyRef.current = url;
+    setReadyUrl(url);
+    onFirstFrame?.(url);
+  }, [onFirstFrame, url]);
+
+  const canvasFadeStyle = useAnimatedStyle(() => ({
+    opacity: fadeSV.value,
+  }));
+
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, canvasFadeStyle]}>
       <VideoView
         player={player}
         nativeControls={false}
         contentFit="cover"
+        surfaceType="textureView"
+        onFirstFrameRender={handleFirstFrame}
         style={StyleSheet.absoluteFill}
       />
       <View
@@ -205,7 +250,7 @@ function CanvasVideoLayer({
           { backgroundColor: `rgba(8, 8, 12, ${dimOpacity})` },
         ]}
       />
-    </View>
+    </Animated.View>
   );
 }
 
@@ -220,30 +265,35 @@ const AmbientBackdrop = React.memo(function AmbientBackdrop({
   canvasUrl,
   isLyricsOpen = false,
   isExpanded = false,
+  onCanvasReady,
+  onCanvasError,
 }: {
   isPlaying?: boolean;
   artworkUrl?: string | null;
   canvasUrl: string | null;
   isLyricsOpen?: boolean;
   isExpanded?: boolean;
+  onCanvasReady?: (url: string) => void;
+  onCanvasError?: (url: string) => void;
 }) {
   const { palette, appearance } = useTheme();
   // Reuse the same 1200px URL already cached by the foreground carousel so
   // skipping tracks renders the background artwork instantaneously (0 extra fetch).
   const blurArt = artworkUrl ? upscaleThumbnailUrl(artworkUrl, 1200) ?? artworkUrl : null;
+  // Keep the exact same CanvasVideoLayer mounted across Player <-> Lyrics switches
+  // so there is zero duplicate video request, zero remount, and instant continuity.
   const showCanvas = Boolean(
     canvasUrl &&
     appearance.canvasEnabled &&
     !appearance.reduceMotion &&
     Platform.OS !== 'web' &&
-    !isLyricsOpen &&
     isExpanded
   );
 
   return (
     <View
       pointerEvents="none"
-      renderToHardwareTextureAndroid={isExpanded}
+      renderToHardwareTextureAndroid={isExpanded && !showCanvas}
       style={StyleSheet.absoluteFill}
     >
       <LinearGradient
@@ -278,7 +328,7 @@ const AmbientBackdrop = React.memo(function AmbientBackdrop({
       <YumaSkiaAmbientLayer
         artworkUrl={blurArt}
         isExpanded={isExpanded}
-        isPlaying={isPlaying}
+        isPlaying={isPlaying && !showCanvas}
         reduceMotion={appearance.reduceMotion}
         opacity={isLyricsOpen ? 0.44 : 0.34}
       />
@@ -286,29 +336,46 @@ const AmbientBackdrop = React.memo(function AmbientBackdrop({
       {showCanvas && canvasUrl ? (
         <CanvasVideoLayer
           url={canvasUrl}
-          dimOpacity={palette.isDark ? 0.36 : 0.24}
+          dimOpacity={
+            isLyricsOpen
+              ? palette.isDark
+                ? 0.52
+                : 0.46
+              : palette.isDark
+                ? 0.1
+                : 0.06
+          }
           active={isPlaying && isExpanded}
+          keepVisibleWhenPaused={isLyricsOpen}
+          onFirstFrame={onCanvasReady}
+          onVideoError={onCanvasError}
         />
       ) : null}
 
-      {/* Balanced scrim: recognizable blurred art behind Player, slightly softer/deeper
-          fade for Lyrics & Canvas so text and transport controls stay crisp and legible. */}
+      {/* Balanced scrim: vivid Canvas on Player, deeper dim behind Lyrics for crisp readability. */}
       <LinearGradient
         colors={
           showCanvas
-            ? [
-              hexToRgba('#08080A', 0.32),
-              hexToRgba('#08080A', 0.18),
-              hexToRgba('#08080A', 0.58),
-              hexToRgba('#08080A', 0.86),
-            ]
+            ? isLyricsOpen
+              ? [
+                hexToRgba('#08080A', 0.44),
+                hexToRgba('#08080A', 0.36),
+                hexToRgba('#08080A', 0.54),
+                hexToRgba('#08080A', 0.86),
+              ]
+              : [
+                hexToRgba('#08080A', 0.24),
+                hexToRgba('#08080A', 0.0),
+                hexToRgba('#08080A', 0.46),
+                hexToRgba('#08080A', 0.88),
+              ]
             : [
               hexToRgba('#0A0A0C', isLyricsOpen ? 0.34 : 0.22),
               hexToRgba('#0A0A0C', isLyricsOpen ? 0.28 : 0.16),
               hexToRgba('#08080A', isLyricsOpen ? 0.56 : 0.56),
             ]
         }
-        locations={showCanvas ? [0, 0.42, 0.68, 1] : [0, 0.5, 1]}
+        locations={showCanvas ? [0, 0.36, 0.66, 1] : [0, 0.5, 1]}
         style={StyleSheet.absoluteFill}
       />
     </View>
@@ -630,12 +697,15 @@ function PlayerScrubberSection({
   );
 
   useEffect(() => {
-    if (isExpanded) {
-      const id = setTimeout(measureTrack, 60);
-      return () => clearTimeout(id);
-    }
-    return undefined;
-  }, [isExpanded, measureTrack]);
+    if (!isExpanded) return undefined;
+    measureTrack();
+    const id1 = setTimeout(measureTrack, 80);
+    const id2 = setTimeout(measureTrack, 280);
+    return () => {
+      clearTimeout(id1);
+      clearTimeout(id2);
+    };
+  }, [isExpanded, measureTrack, trackId]);
 
   const seekToRef = useRef(seekTo);
   seekToRef.current = seekTo;
@@ -2306,13 +2376,15 @@ export function UnifiedPlayerSheet() {
     };
   });
 
-  // Carousel hides during the active morph so only CoverMorphLayer shows (zero double-vision).
+  // Carousel hides during the active morph so only CoverMorphLayer shows (zero double-vision),
+  // and fades out smoothly when a full-screen Canvas video finishes rendering its first frame.
   // Use 0.985 threshold so spring rest clamping never leaves CoverMorphLayer stuck above the carousel.
+  const canvasCoverOpacitySV = useSharedValue(1);
   const carouselMorphHandoffStyle = useAnimatedStyle(() => {
     const p = Math.min(1, Math.max(0, progress.value));
     const showCarousel = overlayOpenSV.value === 1 || hideMiniOnRouteSV.value === 1 || p >= 0.985;
     return {
-      opacity: showCarousel ? 1 : 0,
+      opacity: showCarousel ? canvasCoverOpacitySV.value : 0,
     };
   });
 
@@ -2454,13 +2526,50 @@ export function UnifiedPlayerSheet() {
     ]
   );
 
+  const [readyCanvasUrl, setReadyCanvasUrl] = useState<string | null>(null);
+  const [failedCanvasUrl, setFailedCanvasUrl] = useState<string | null>(null);
+  const handleCanvasReady = useCallback((url: string) => {
+    setReadyCanvasUrl(url);
+  }, []);
+  const handleCanvasError = useCallback((url: string) => {
+    setFailedCanvasUrl(url);
+  }, []);
+  const rawCanvasUrl =
+    currentCanvas?.isVideo && appearance.canvasEnabled ? currentCanvas.url : null;
+  const canvasUrl =
+    rawCanvasUrl && rawCanvasUrl !== failedCanvasUrl ? rawCanvasUrl : null;
+  const isCanvasActiveOnBackdrop = Boolean(
+    canvasUrl &&
+    appearance.livePlayerBackground &&
+    appearance.canvasEnabled &&
+    !appearance.reduceMotion &&
+    Platform.OS !== 'web' &&
+    isExpanded
+  );
+  useEffect(() => {
+    // Clear stale ready URL whenever CanvasVideoLayer unmounts (e.g. minimized or disabled)
+    // so re-opening keeps the square cover visible until the new first frame renders.
+    if (!isCanvasActiveOnBackdrop) {
+      setReadyCanvasUrl(null);
+    }
+  }, [isCanvasActiveOnBackdrop]);
+  const isCanvasCoverHidden = Boolean(
+    isCanvasActiveOnBackdrop &&
+    readyCanvasUrl === canvasUrl &&
+    isPlaying &&
+    !isSplitNowPlaying
+  );
+  useEffect(() => {
+    canvasCoverOpacitySV.value = withTiming(isCanvasCoverHidden ? 0 : 1, {
+      duration: isCanvasCoverHidden ? 420 : 380,
+    });
+  }, [canvasCoverOpacitySV, isCanvasCoverHidden]);
+
   if (!currentTrack) return null;
 
   const miniBottom = miniBottomPx;
   const isBusy = isBuffering || isLoadingStream;
   const useStaticBlur = appearance.showBlurChrome && Platform.OS === 'ios';
-  const canvasUrl =
-    currentCanvas?.isVideo && appearance.canvasEnabled ? currentCanvas.url : null;
 
   return (
     <View
@@ -2610,6 +2719,8 @@ export function UnifiedPlayerSheet() {
                 canvasUrl={canvasUrl}
                 isLyricsOpen={overlayTab === 'lyrics'}
                 isExpanded={isExpanded}
+                onCanvasReady={handleCanvasReady}
+                onCanvasError={handleCanvasError}
               />
             ) : (
               <View
@@ -2989,7 +3100,7 @@ export function UnifiedPlayerSheet() {
               ]}
               {...stagePanResponder.panHandlers}
             >
-              {/* Swipeable Album Art Carousel */}
+              {/* Swipeable Album Art Carousel (fades out smoothly via carouselMorphHandoffStyle when Canvas renders) */}
               <Animated.View
                 ref={fullArtAnchorRef}
                 onLayout={measureFullArtAnchor}

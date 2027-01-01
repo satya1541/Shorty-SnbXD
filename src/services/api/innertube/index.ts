@@ -3,7 +3,6 @@
  * Faithfully ports YumaPlayer's PlayerWatchNextOps.kt and 17-client stream resolution ladder.
  */
 
-import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import type {
   Album,
   Artist,
@@ -895,7 +894,6 @@ export const InnerTube = {
 
     const missExpiry = streamMissUntil.get(dedupeKey);
     if (missExpiry && Date.now() < missExpiry) {
-      logPlaybackDebug('INNERTUBE', `neg-cache skip ${cleanId}`, `retry in ${Math.round((missExpiry - Date.now()) / 1000)}s`);
       return null;
     }
 
@@ -936,7 +934,7 @@ export const InnerTube = {
         if (!client || signal.aborted) return null;
 
         const isVision = clientKey === 'VISIONOS';
-        let { status: httpStatus, data, errorBody } = await postInnerTubeWithStatus<Record<string, unknown>>(
+        let { status: httpStatus, data } = await postInnerTubeWithStatus<Record<string, unknown>>(
           clientKey,
           'player',
           isVision
@@ -959,11 +957,6 @@ export const InnerTube = {
 
         // Retry VISIONOS once with a freshly fetched anonymous visitorData on HTTP 400.
         if (!data && httpStatus === 400 && isVision && !signal.aborted) {
-          logPlaybackDebug(
-            'INNERTUBE',
-            `VISIONOS ${cleanId}: HTTP 400 (retrying fresh visitor)`,
-            errorBody
-          );
           const freshAnon = await fetchAnonymousSwVisitorData(true).catch(() => '');
           if (freshAnon) anonVisitor = freshAnon;
           if (!signal.aborted) {
@@ -983,17 +976,11 @@ export const InnerTube = {
             );
             httpStatus = retryRes.status;
             data = retryRes.data;
-            errorBody = retryRes.errorBody;
           }
         }
 
         if (signal.aborted) return null;
         if (!data) {
-          logPlaybackDebug(
-            'INNERTUBE',
-            `${clientKey} ${cleanId}: HTTP ${httpStatus || 'timeout'}`,
-            errorBody
-          );
           if (httpStatus === 400 || httpStatus === 403) {
             // Do not poison the video-level negative cache for HTTP 400/403 client errors;
             // only put the failing client on cooldown so other clients/retries still work.
@@ -1008,7 +995,6 @@ export const InnerTube = {
           if (status === 'UNPLAYABLE' || status === 'ERROR') {
             hadDefinitiveFailure = true;
           }
-          logPlaybackDebug('INNERTUBE', `${clientKey} ${cleanId}: ${status}`, reason);
           markClientFailure(clientKey, httpStatus, status, hasVisitor, reason);
           return null;
         }
@@ -1092,11 +1078,6 @@ export const InnerTube = {
             expiresAt: parseExpiresAtFromUrl(audio.url),
             headers: { 'User-Agent': client.userAgent },
           };
-          logPlaybackDebug(
-            'INNERTUBE',
-            `${clientKey} OK ${cleanId} itag=${audio.itag ?? '?'}`,
-            `${picked.codec} ${picked.bitrateKbps}kbps preferAac=${preferAac} dur=${picked.durationSec ?? 0}s`
-          );
           return picked;
         }
 
@@ -1193,11 +1174,6 @@ export const InnerTube = {
           streamMissUntil.delete(dedupeKey);
           return visionWinner;
         }
-        logPlaybackDebug(
-          'INNERTUBE',
-          `VISIONOS miss for ${cleanId}`,
-          `hasVisitor=${hasVisitor} loggedIn=${loggedIn}`
-        );
       }
 
       // Fallback pool: skip VISIONOS if we already tried it, and avoid hammering dead/cooling clients.

@@ -1,21 +1,24 @@
 /**
  * Animated Canvas, high-resolution artwork, and artist genre enrichment API (B3).
- * Ports ArchiveTune (artwork.boidu.dev), Apple Music AMP (scraped web JWT), Tidal, iTunes, and Deezer.
+ * Uses Spotify Canvas (via artwork.boidu.dev/canvas), ArchiveTune (artwork.boidu.dev),
+ * Apple Music AMP (scraped web JWT), iTunes, and Deezer.
  */
 
 import type { CanvasResult, Track } from '@/types/music';
 import { fetchJsonWithTimeout, fetchWithTimeout, stripTitleNoise, upscaleThumbnailUrl } from './utils';
 
 const ARCHIVETUNE_BASE_URL = 'https://artwork.boidu.dev/';
+const ARCHIVETUNE_CANVAS_URL = 'https://artwork.boidu.dev/canvas';
 const APPLE_AMP_BASE_URL = 'https://amp-api.music.apple.com';
-const TIDAL_SEARCH_URL = 'https://api.tidal.com/v1/search';
-const DEFAULT_TIDAL_TOKEN = 'vNVdglQOjFJJGG2U';
 
 const canvasCache = new Map<string, { value: CanvasResult | null; expiresAt: number }>();
+const inFlightCanvas = new Map<string, Promise<CanvasResult | null>>();
 const CANVAS_CACHE_TTL_MS = 10 * 60 * 1000;
 
 let cachedAppleToken: { value: string; expiresAtSec: number } | null = null;
 let appleTokenInFlight: Promise<string | null> | null = null;
+let appleTokenCooldownUntil = 0;
+const APPLE_TOKEN_RETRY_COOLDOWN_MS = 5 * 60 * 1000;
 
 function base64UrlDecode(segment: string): string {
   const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
@@ -56,6 +59,7 @@ async function getAppleWebToken(rejectedToken?: string): Promise<string | null> 
     return cachedAppleToken.value;
   }
   if (appleTokenInFlight) return appleTokenInFlight;
+  if (Date.now() < appleTokenCooldownUntil) return null;
 
   appleTokenInFlight = (async (): Promise<string | null> => {
     try {
@@ -64,11 +68,15 @@ async function getAppleWebToken(rejectedToken?: string): Promise<string | null> 
         { headers: { 'User-Agent': 'Mozilla/5.0' } },
         7_000
       );
-      if (!pageRes.ok) return null;
+      if (!pageRes.ok) {
+        appleTokenCooldownUntil = Date.now() + APPLE_TOKEN_RETRY_COOLDOWN_MS;
+        return null;
+      }
       const html = await pageRes.text();
       const embedded = findAppleJwt(html);
       if (embedded) {
         cachedAppleToken = embedded;
+        appleTokenCooldownUntil = 0;
         return embedded.value;
       }
 
@@ -88,11 +96,14 @@ async function getAppleWebToken(rejectedToken?: string): Promise<string | null> 
         const found = findAppleJwt(js);
         if (found) {
           cachedAppleToken = found;
+          appleTokenCooldownUntil = 0;
           return found.value;
         }
       }
+      appleTokenCooldownUntil = Date.now() + APPLE_TOKEN_RETRY_COOLDOWN_MS;
       return null;
     } catch {
+      appleTokenCooldownUntil = Date.now() + APPLE_TOKEN_RETRY_COOLDOWN_MS;
       return null;
     } finally {
       appleTokenInFlight = null;
@@ -106,6 +117,29 @@ function isVideoUrl(url: string): boolean {
   return /\.(mp4|m3u8|webm)(\?|$)/i.test(url) || url.includes('videos/');
 }
 
+/**
+ * Fetches a real 9:16 looping Spotify Canvas (.cnvs.mp4) via artwork.boidu.dev/canvas.
+ */
+async function fetchFromSpotifyCanvas(track: Track): Promise<CanvasResult | null> {
+  const title = stripTitleNoise(track.title);
+  const artist = track.artist.split(',')[0]?.trim() || track.artist;
+  const qs = new URLSearchParams({ s: title, a: artist });
+  const data = await fetchJsonWithTimeout<{ trackId?: string; videoUrl?: string | null }>(
+    `${ARCHIVETUNE_CANVAS_URL}?${qs.toString()}`,
+    { headers: { Accept: 'application/json' } },
+    7_000
+  );
+  const url = typeof data?.videoUrl === 'string' ? data.videoUrl.trim() : '';
+  if (!url || !url.startsWith('http')) return null;
+  return {
+    trackId: track.id,
+    url,
+    provider: 'spotify',
+    aspectRatio: 9 / 16,
+    isVideo: isVideoUrl(url),
+  };
+}
+
 async function fetchFromArchiveTune(track: Track, storefront: string): Promise<CanvasResult | null> {
   const title = stripTitleNoise(track.title);
   const artist = track.artist.split(',')[0]?.trim() || track.artist;
@@ -116,8 +150,12 @@ async function fetchFromArchiveTune(track: Track, storefront: string): Promise<C
     7_000
   );
   if (!data) return null;
-  const url =
+  const verticalUrl =
+    (typeof data.videoUrlVertical === 'string' && data.videoUrlVertical) ||
     (typeof data.animatedVertical === 'string' && data.animatedVertical) ||
+    '';
+  const url =
+    verticalUrl ||
     (typeof data.videoUrl === 'string' && data.videoUrl) ||
     (typeof data.animated === 'string' && data.animated) ||
     (typeof data.url === 'string' && data.url) ||
@@ -127,7 +165,7 @@ async function fetchFromArchiveTune(track: Track, storefront: string): Promise<C
     trackId: track.id,
     url,
     provider: 'archivetune',
-    aspectRatio: typeof data.animatedVertical === 'string' ? 9 / 16 : 1,
+    aspectRatio: verticalUrl === url ? 9 / 16 : 1,
     isVideo: isVideoUrl(url),
   };
 }
@@ -141,7 +179,7 @@ async function fetchFromAppleMusic(track: Track, storefront: string): Promise<Ca
 
   const requestSearch = async (bearer: string) =>
     fetchWithTimeout(
-      `${APPLE_AMP_BASE_URL}/v1/catalog/${storefront}/search?term=${encodeURIComponent(query)}&types=songs&limit=5&extend=editorialVideo&include=albums`,
+      `${APPLE_AMP_BASE_URL}/v1/catalog/${storefront}/search?term=${encodeURIComponent(query)}&types=songs&limit=5&extend=editorialVideo&include=albums&extend[albums]=editorialVideo`,
       {
         headers: {
           Authorization: `Bearer ${bearer}`,
@@ -161,41 +199,56 @@ async function fetchFromAppleMusic(track: Track, storefront: string): Promise<Ca
       res = await requestSearch(refreshed);
     }
     if (!res.ok) return null;
+    type EditorialVideoMap = Record<string, { video?: string; videoUrl?: string; hlsUrl?: string; url?: string }>;
     const json = (await res.json()) as {
       results?: {
         songs?: {
-          data?: Array<{
+          data?: {
             attributes?: {
               name?: string;
               artistName?: string;
-              editorialVideo?: Record<string, { video?: string; videoUrl?: string; hlsUrl?: string; url?: string }>;
+              editorialVideo?: EditorialVideoMap;
             };
-          }>;
+            relationships?: {
+              albums?: {
+                data?: {
+                  attributes?: {
+                    editorialVideo?: EditorialVideoMap;
+                  };
+                }[];
+              };
+            };
+          }[];
         };
       };
     };
 
     const songs = json.results?.songs?.data ?? [];
     for (const song of songs) {
-      const ev = song.attributes?.editorialVideo;
-      if (!ev) continue;
-      const pick = (k: string) => {
-        const entry = ev[k];
-        return entry?.video || entry?.videoUrl || entry?.hlsUrl || entry?.url || '';
-      };
-      const url =
-        pick('motionDetailTall') ||
-        pick('motionDetailSquare') ||
-        pick('motionDetailRaw') ||
-        pick('motionDetailStatic');
-      if (url && url.startsWith('http')) {
-        return {
-          trackId: track.id,
-          url,
-          provider: 'apple',
-          aspectRatio: pick('motionDetailTall') === url ? 9 / 16 : 1,
-          isVideo: isVideoUrl(url),
+      const candidateMaps = [
+        song.attributes?.editorialVideo,
+        song.relationships?.albums?.data?.[0]?.attributes?.editorialVideo,
+      ];
+      for (const ev of candidateMaps) {
+        if (!ev) continue;
+        const pick = (k: string) => {
+          const entry = ev[k];
+          return entry?.video || entry?.videoUrl || entry?.hlsUrl || entry?.url || '';
         };
+        const url =
+          pick('motionDetailTall') ||
+          pick('motionDetailSquare') ||
+          pick('motionDetailRaw') ||
+          pick('motionDetailStatic');
+        if (url && url.startsWith('http')) {
+          return {
+            trackId: track.id,
+            url,
+            provider: 'apple',
+            aspectRatio: pick('motionDetailTall') === url ? 9 / 16 : 1,
+            isVideo: isVideoUrl(url),
+          };
+        }
       }
     }
   } catch {
@@ -204,86 +257,92 @@ async function fetchFromAppleMusic(track: Track, storefront: string): Promise<Ca
   return null;
 }
 
-async function fetchFromTidal(
-  track: Track,
-  storefront: string,
-  tidalToken: string = DEFAULT_TIDAL_TOKEN
-): Promise<CanvasResult | null> {
-  const title = stripTitleNoise(track.title);
-  const artist = track.artist.split(',')[0]?.trim() || track.artist;
-  const qs = new URLSearchParams({
-    query: `${artist} ${title}`.trim(),
-    types: 'TRACKS',
-    countryCode: storefront.toUpperCase(),
-    limit: '8',
-  });
-
-  const data = await fetchJsonWithTimeout<{
-    tracks?: {
-      items?: Array<{
-        title?: string;
-        videoCover?: string | null;
-        videoCoverId?: string | null;
-        album?: { videoCover?: string | null; videoCoverId?: string | null };
-      }>;
-    };
-  }>(
-    `${TIDAL_SEARCH_URL}?${qs.toString()}`,
-    { headers: { 'X-Tidal-Token': tidalToken, Accept: 'application/json' } },
-    7_000
-  );
-
-  const items = data?.tracks?.items ?? [];
-  const uuidRe = /^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/;
-  for (const item of items) {
-    const coverId =
-      item.videoCoverId || item.videoCover || item.album?.videoCoverId || item.album?.videoCover;
-    if (coverId && uuidRe.test(coverId)) {
-      return {
-        trackId: track.id,
-        url: `https://resources.tidal.com/videos/${coverId.replace(/-/g, '/')}/1280x1280.mp4`,
-        provider: 'tidal',
-        aspectRatio: 1,
-        isVideo: true,
-      };
+/**
+ * Resolves with the first non-null CanvasResult instead of waiting for slower/failing providers.
+ */
+function raceFirstCanvas(attempts: Promise<CanvasResult | null>[]): Promise<CanvasResult | null> {
+  return new Promise((resolve) => {
+    let remaining = attempts.length;
+    let settled = false;
+    if (remaining === 0) {
+      resolve(null);
+      return;
     }
-  }
-  return null;
+    for (const attempt of attempts) {
+      attempt
+        .then((result) => {
+          if (!settled && result) {
+            settled = true;
+            resolve(result);
+            return;
+          }
+          remaining -= 1;
+          if (!settled && remaining === 0) {
+            resolve(null);
+          }
+        })
+        .catch(() => {
+          remaining -= 1;
+          if (!settled && remaining === 0) {
+            resolve(null);
+          }
+        });
+    }
+  });
 }
 
 /**
- * Fetches animated canvas / motion cover art for a track,
- * racing ArchiveTune, Apple Music, and Tidal.
+ * Fetches animated canvas / motion cover art for a track:
+ * 1) Tries Spotify Canvas (artwork.boidu.dev/canvas) first — single lightweight JSON call.
+ * 2) Only falls back to ArchiveTune + Apple Music AMP if Spotify Canvas has no video.
+ * Deduplicates concurrent in-flight requests for the same track.
  */
 export async function fetchCanvas(
   track: Track,
-  opts?: { storefront?: string; tidalToken?: string }
+  opts?: { storefront?: string }
 ): Promise<CanvasResult | null> {
   if (!track?.title) return null;
-  const storefront = (opts?.storefront ?? 'us').toLowerCase();
+  const storefront = (opts?.storefront ?? 'in').toLowerCase();
   const key = `${track.id}|${storefront}`;
   const cached = canvasCache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.value;
   }
 
-  const attempts = [
-    fetchFromArchiveTune(track, storefront),
-    fetchFromAppleMusic(track, storefront),
-    fetchFromTidal(track, storefront, opts?.tidalToken),
-  ];
-
-  const settled = await Promise.allSettled(attempts);
-  for (const s of settled) {
-    if (s.status === 'fulfilled' && s.value) {
-      if (canvasCache.size >= 150) canvasCache.clear();
-      canvasCache.set(key, { value: s.value, expiresAt: Date.now() + CANVAS_CACHE_TTL_MS });
-      return s.value;
-    }
+  const existing = inFlightCanvas.get(key);
+  if (existing) {
+    return existing;
   }
 
-  canvasCache.set(key, { value: null, expiresAt: Date.now() + 2 * 60 * 1000 });
-  return null;
+  const job = (async (): Promise<CanvasResult | null> => {
+    // Fast primary path: avoid Apple JWT scraping & ArchiveTune calls when Spotify Canvas hits.
+    const spotifyWinner = await fetchFromSpotifyCanvas(track).catch(() => null);
+    if (spotifyWinner) {
+      if (canvasCache.size >= 150) canvasCache.clear();
+      canvasCache.set(key, { value: spotifyWinner, expiresAt: Date.now() + CANVAS_CACHE_TTL_MS });
+      return spotifyWinner;
+    }
+
+    const fallbackWinner = await raceFirstCanvas([
+      fetchFromArchiveTune(track, storefront),
+      fetchFromAppleMusic(track, storefront),
+    ]);
+    if (fallbackWinner) {
+      if (canvasCache.size >= 150) canvasCache.clear();
+      canvasCache.set(key, { value: fallbackWinner, expiresAt: Date.now() + CANVAS_CACHE_TTL_MS });
+      return fallbackWinner;
+    }
+
+    canvasCache.set(key, { value: null, expiresAt: Date.now() + 2 * 60 * 1000 });
+    return null;
+  })();
+
+  inFlightCanvas.set(key, job);
+  try {
+    return await job;
+  } finally {
+    inFlightCanvas.delete(key);
+  }
 }
 
 /**

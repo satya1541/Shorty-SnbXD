@@ -226,7 +226,7 @@ export interface LyricsData {
 export interface CanvasResult {
   trackId: string;
   url: string;
-  provider: 'archivetune' | 'apple' | 'tidal';
+  provider: 'spotify' | 'archivetune' | 'apple' | 'tidal';
   aspectRatio?: number;
   isVideo: boolean;
 }

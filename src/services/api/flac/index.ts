@@ -5,7 +5,6 @@
  */
 
 import type { FlacProviderId, StreamResult, Track } from '@/types/music';
-import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import { buildSearchQuery, fetchJsonWithTimeout, fetchWithTimeout, scoreTrackMatch } from '../utils';
 import {
   appendMonochromeSession,
@@ -43,11 +42,6 @@ export function clearMonochromeCooldown(): void {
 }
 
 function markServerAuthFailure(url: string, isPublicDefault: boolean): void {
-  logPlaybackDebug(
-    'FLAC',
-    `auth cooldown ${isPublicDefault ? '5m' : '30s'}`,
-    url
-  );
   serverCooldownUntil.set(
     url,
     Date.now() + (isPublicDefault ? PUBLIC_AUTH_FAIL_COOLDOWN_MS : CUSTOM_AUTH_FAIL_COOLDOWN_MS)
@@ -105,35 +99,6 @@ function bytesToHex(bytes: Uint8Array, maxLen = 4): string {
     out += bytes[i].toString(16).padStart(2, '0');
   }
   return out;
-}
-
-function formatFlacDiag(d: FlacAttemptDiag): string {
-  const parts: string[] = [];
-  if (d.via) parts.push(`via=${d.via}`);
-  if (d.fallbackNote) parts.push(`fb=${d.fallbackNote}`);
-  if (d.searchMs > 0 || d.probeMs > 0) {
-    parts.push(`search=${d.searchMs}ms`);
-    if (d.probeMs > 0) parts.push(`probe=${d.probeMs}ms`);
-  }
-  if (d.queriesTried.length > 0) {
-    parts.push(`q="${d.queriesTried.join('" -> "')}"`);
-  }
-  if (d.matched) {
-    parts.push(`id=${d.matched.id} score=${d.matched.score}`);
-  } else if (d.rowCount > 0 || d.playableCount > 0) {
-    parts.push(`rows=${d.rowCount} playable=${d.playableCount}`);
-  }
-  if (d.bestRejected) {
-    parts.push(
-      `best="${d.bestRejected.title}" by "${d.bestRejected.artist}" dur=${d.bestRejected.durationSec ?? '?'}s score=${d.bestRejected.score}`
-    );
-  }
-  if (d.probeStatus !== undefined) parts.push(`http=${d.probeStatus}`);
-  if (d.probeCt) parts.push(`ct=${d.probeCt}`);
-  if (d.contentRangeBytes !== undefined) parts.push(`bytes=${d.contentRangeBytes}`);
-  if (d.magicHex) parts.push(`magic=${d.magicHex}`);
-  if (d.error) parts.push(`err=${d.error}`);
-  return parts.join(' ');
 }
 
 function normalizeBaseUrl(raw?: string | null): string {
@@ -459,11 +424,6 @@ async function resolveMonochrome(
     const session = requiresSession ? await getMonochromeSessionToken() : null;
     if (requiresSession && !session) {
       diag.reason = 'session-missing';
-      logPlaybackDebug(
-        'FLAC',
-        'Monochrome session missing — skipping (verify in Settings > AudioLab)',
-        server.url
-      );
       continue;
     }
 
@@ -573,11 +533,6 @@ async function resolveMonochrome(
         diag.reason = stepReason;
         if (bi < backends.length - 1 && !signal.aborted) {
           diag.fallbackNote = `${backend.via}-${stepReason}`;
-          logPlaybackDebug(
-            'FLAC',
-            `${backend.via} search miss "${track.title}" -> trying ${backends[bi + 1].via}`,
-            `reason=${stepReason} q="${searchQuery}"`
-          );
           continue;
         }
         break;
@@ -620,11 +575,6 @@ async function resolveMonochrome(
             // If `conductor/stream` rejects auth separately, fall back to `tracks` first.
             if (backend.via === 'conductor' && bi < backends.length - 1 && !signal.aborted) {
               diag.fallbackNote = `${backend.via}-${diag.reason}`;
-              logPlaybackDebug(
-                'FLAC',
-                `conductor stream auth fallback "${track.title}" -> trying ${backends[bi + 1].via}`,
-                `id=${match.id} reason=${diag.reason}`
-              );
               diag.matched = null;
               continue;
             }
@@ -651,11 +601,6 @@ async function resolveMonochrome(
             // If stream probe rejected a conductor `x:` ID, fall back to `tracks` search.
             if (bi < backends.length - 1 && !signal.aborted) {
               diag.fallbackNote = `${backend.via}-${diag.reason}`;
-              logPlaybackDebug(
-                'FLAC',
-                `conductor x-id fallback "${track.title}" -> trying ${backends[bi + 1].via}`,
-                `id=${match.id} reason=${diag.reason}${errBody ? ` body=${errBody}` : ''}`
-              );
               diag.matched = null;
               continue;
             }
@@ -671,11 +616,6 @@ async function resolveMonochrome(
             // If conductor returned a non-audio/rejected entry, fall back to `tracks`.
             if (bi < backends.length - 1 && !signal.aborted) {
               diag.fallbackNote = `${backend.via}-${diag.reason}`;
-              logPlaybackDebug(
-                'FLAC',
-                `conductor non-flac fallback "${track.title}" -> trying ${backends[bi + 1].via}`,
-                `id=${match.id} reason=${diag.reason} ct=${diag.probeCt}`
-              );
               diag.matched = null;
               continue;
             }
@@ -784,60 +724,15 @@ export class FlacStreamRegistry {
     const cfg: FlacRegistryConfig = { ...this.config, ...overrideConfig };
     const timeoutMs = cfg.timeoutMs ?? DEFAULT_FLAC_TIMEOUT_MS;
     const controller = new AbortController();
-    const resolveStartedAt = Date.now();
     const timer = setTimeout(() => {
-      logPlaybackDebug('FLAC', `timeout ${timeoutMs}ms for "${track.title}"`);
       controller.abort();
     }, timeoutMs);
 
     try {
-      const mode = cfg.isPrewarm ? 'prewarm' : 'play';
-      const { result: winner, diag } = await resolveMonochrome(track, cfg, controller.signal);
-      const elapsedMs = Date.now() - resolveStartedAt;
+      const { result: winner } = await resolveMonochrome(track, cfg, controller.signal);
       if (winner?.url) {
-        const hitCodec = winner.codec ?? 'flac';
-        const hitLabel =
-          hitCodec === 'aac'
-            ? 'HIT(AAC-LOSSY)'
-            : hitCodec === 'mp3'
-              ? 'HIT(MP3-LOSSY)'
-              : 'HIT';
-        logPlaybackDebug(
-          'FLAC',
-          `${hitLabel} "${track.title}" (${elapsedMs}ms) [${mode}] via=${diag.via ?? '?'}`,
-          `${hitCodec} ${winner.bitrateKbps ?? '?'}kbps ${formatFlacDiag(diag)}`,
-          {
-            elapsedMs,
-            searchMs: diag.searchMs,
-            probeMs: diag.probeMs,
-            score: diag.matched?.score ?? null,
-            via: diag.via ?? null,
-            codec: hitCodec,
-            bitrateKbps: winner.bitrateKbps ?? null,
-            fallback: diag.fallbackNote ?? null,
-            isPrewarm: Boolean(cfg.isPrewarm),
-          }
-        );
         return winner;
       }
-      logPlaybackDebug(
-        'FLAC',
-        `MISS "${track.title}" (${elapsedMs}ms) [${mode}] via=${diag.via ?? '?'} reason=${diag.reason}`,
-        formatFlacDiag(diag) || 'provider=monochrome',
-        {
-          elapsedMs,
-          searchMs: diag.searchMs,
-          probeMs: diag.probeMs,
-          reason: diag.reason,
-          via: diag.via ?? null,
-          fallback: diag.fallbackNote ?? null,
-          rowCount: diag.rowCount,
-          playableCount: diag.playableCount,
-          bestScore: diag.bestRejected?.score ?? null,
-          probeStatus: diag.probeStatus ?? null,
-          isPrewarm: Boolean(cfg.isPrewarm),
-        }
-      );
       return null;
     } finally {
       clearTimeout(timer);

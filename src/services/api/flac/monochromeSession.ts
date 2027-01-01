@@ -9,7 +9,6 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import { fetchWithTimeout } from '../utils';
 
 export const MONOCHROME_CHALLENGE_URL = 'https://monochrome.st/challenge';
@@ -167,7 +166,6 @@ export async function clearMonochromeSession(): Promise<void> {
   } catch {
     // Ignore storage removal errors.
   }
-  logPlaybackDebug('FLAC', 'Monochrome session cleared');
 }
 
 export async function exchangeMonochromeTurnstileToken(
@@ -195,7 +193,6 @@ export async function exchangeMonochromeTurnstileToken(
     );
 
     if (!res.ok) {
-      logPlaybackDebug('FLAC', `session exchange HTTP ${res.status}`);
       return { ok: false, error: `Monochrome rejected the check (HTTP ${res.status}).` };
     }
 
@@ -216,7 +213,6 @@ export async function exchangeMonochromeTurnstileToken(
       AsyncStorage.setItem(STORAGE_KEY_EXPIRES, String(expiresAtSec)),
     ]);
     notifyListeners();
-    logPlaybackDebug('FLAC', `Monochrome session saved (ttl=${expiresAtSec - current}s)`);
     return { ok: true, expiresAtSec };
   } catch (err) {
     return {

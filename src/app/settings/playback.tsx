@@ -77,7 +77,7 @@ export default function PlaybackSettingsScreen() {
               Playback & Queue
             </Text>
             <Text style={[styles.topSubtitle, { color: palette.onSurfaceVariant }]}>
-              Lossless quality, gapless & SponsorBlock
+              Audio quality, smooth switching & skip intros
             </Text>
           </View>
         </View>
@@ -88,11 +88,11 @@ export default function PlaybackSettingsScreen() {
         >
           {/* Streaming Quality (Locked to Lossless / Raw) */}
           <View style={styles.section}>
-            <SectionHeader title="Streaming Quality" subtitle="Raw uncompressed priority" />
+            <SectionHeader title="Streaming Quality" subtitle="Always plays the best quality available" />
             <YumaSegmentGroup>
               <YumaPreferenceRow
-                title="Lossless"
-                description="Monochrome FLAC first, then JioSaavn 320k AAC & YouTube Opus — no compression"
+                title="Highest Quality"
+                description="Automatically plays the clearest version of each song"
                 icon={<AudioLines size={22} color={palette.primary} />}
                 badge="Active"
               />
@@ -101,11 +101,11 @@ export default function PlaybackSettingsScreen() {
 
           {/* Transitions & Queue */}
           <View style={styles.section}>
-            <SectionHeader title="Queue & Engine" />
+            <SectionHeader title="Playback" />
             <YumaSegmentGroup>
               <YumaSwitchRow
-                title="Gapless Playback"
-                description="Preload next track for instant transitions"
+                title="Smooth Transitions"
+                description="Get the next song ready so there is no silence"
                 icon={<SkipForward size={22} color={palette.primary} />}
                 checked={playbackSettings.gaplessEnabled}
                 onCheckedChange={(checked) =>
@@ -113,8 +113,8 @@ export default function PlaybackSettingsScreen() {
                 }
               />
               <YumaSwitchRow
-                title="Infinite Automix"
-                description="Auto-append similar songs when queue nears the end"
+                title="Autoplay Similar Songs"
+                description="Keep the music going when your queue ends"
                 icon={<InfinityIcon size={22} color={palette.secondary} />}
                 iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
                 checked={playbackSettings.autoLoadMore}
@@ -123,8 +123,8 @@ export default function PlaybackSettingsScreen() {
                 }
               />
               <YumaSwitchRow
-                title="Prefer JioSaavn"
-                description="Prioritize 320k AAC fallback for Indian & pop catalogs"
+                title="Prefer Regional Hits"
+                description="Great for Indian and pop songs"
                 icon={<Flame size={22} color={palette.tertiary} />}
                 iconBackgroundColor={hexToRgba(palette.tertiary, 0.14)}
                 checked={playbackSettings.preferJioSaavn}
@@ -133,8 +133,8 @@ export default function PlaybackSettingsScreen() {
                 }
               />
               <YumaSwitchRow
-                title="Permanent Shuffle"
-                description="Keep shuffle active across new queues"
+                title="Always Shuffle"
+                description="Keep shuffle on for every playlist"
                 icon={<Shuffle size={22} color={palette.primary} />}
                 checked={playbackSettings.permanentShuffle}
                 onCheckedChange={(checked) =>
@@ -146,11 +146,11 @@ export default function PlaybackSettingsScreen() {
 
           {/* SponsorBlock */}
           <View style={styles.section}>
-            <SectionHeader title="SponsorBlock" subtitle="Auto-skip intros, outros & non-music" />
+            <SectionHeader title="Skip Intros & Ads" subtitle="Jump past talking, intros, and outros" />
             <YumaSegmentGroup>
               <YumaSwitchRow
-                title="Enable SponsorBlock"
-                description="Skip crowd-sourced segments with 1-tap Undo"
+                title="Auto-Skip Non-Music Parts"
+                description="Skip long intros and sponsors (with Undo)"
                 icon={<FastForward size={22} color={palette.primary} />}
                 checked={playbackSettings.sponsorBlockEnabled}
                 onCheckedChange={(checked) =>

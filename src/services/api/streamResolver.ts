@@ -14,7 +14,6 @@
  */
 
 import type { FlacProviderId, StreamingQuality, StreamResult, Track } from '@/types/music';
-import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import { FlacStreamRegistry, getLiveMonochromeSession, hydrateMonochromeSession } from './flac';
 import { InnerTube, isInnerTubeCoolingDown } from './innertube';
 import { JioSaavn } from './jiosaavn';
@@ -283,30 +282,18 @@ async function resolveViaJioSaavn(
   // 2. Search cross-match (strict title/modifier/duration gate; capped at 5 results & 2.5s timeout)
   const query = buildSearchQuery(track.artist, track.title);
   if (!query) {
-    logPlaybackDebug('SAAVN', `X-MISS "${track.title}" reason=empty-query`, `artist="${track.artist}"`);
     return null;
   }
-  const searchStart = Date.now();
   const candidates = await JioSaavn.searchSongsWithStreams(query, 5, 1, quality, 2_500, signal);
-  const searchMs = Date.now() - searchStart;
   if (signal?.aborted) {
-    logPlaybackDebug('SAAVN', `X-MISS "${track.title}" reason=aborted (${searchMs}ms)`, `q="${query}"`);
     return null;
   }
   if (candidates.length === 0) {
-    logPlaybackDebug('SAAVN', `X-MISS "${track.title}" reason=no-results (${searchMs}ms)`, `q="${query}"`);
     return null;
   }
   let best: (typeof candidates)[number] | null = null;
   let bestScore = 0;
   let bestDetails: ReturnType<typeof getTrackMatchDetails> | null = null;
-  let topRejected: {
-    title: string;
-    artist: string;
-    dur: number;
-    details: ReturnType<typeof getTrackMatchDetails>;
-    why: string;
-  } | null = null;
 
   for (const c of candidates) {
     const details = getTrackMatchDetails(track, {
@@ -323,15 +310,6 @@ async function resolveViaJioSaavn(
             ? `score<${MIN_SAAVN_CROSS_SCORE}`
             : null;
     if (rejectWhy) {
-      if (!topRejected || details.score > topRejected.details.score) {
-        topRejected = {
-          title: c.track.title,
-          artist: c.track.artist,
-          dur: c.track.durationSec,
-          details,
-          why: rejectWhy,
-        };
-      }
       continue;
     }
     if (details.score > bestScore) {
@@ -342,15 +320,6 @@ async function resolveViaJioSaavn(
   }
 
   if (!best?.streamUrl || !bestDetails) {
-    const reason = !best ? 'score-rejected' : 'no-stream-url';
-    const rejDetail = topRejected
-      ? ` best="${topRejected.title}" by "${topRejected.artist}" dur=${topRejected.dur}s score=${topRejected.details.score} title=${topRejected.details.titleScore} durDiff=${topRejected.details.durationDiffSec ?? '?'}s mod=${topRejected.details.candidateHasExtraModifier} rej=${topRejected.why}`
-      : '';
-    logPlaybackDebug(
-      'SAAVN',
-      `X-MISS "${track.title}" reason=${reason} (${searchMs}ms)`,
-      `q="${query}" rows=${candidates.length}${rejDetail}`
-    );
     return null;
   }
   const upgraded = await maybeUpgradeSaavnTo320(
@@ -375,12 +344,6 @@ async function resolveViaJioSaavn(
               ? `durDiff=${bestDetails.durationDiffSec}s>${MAX_SAAVN_UPGRADE_DUR_DIFF_SEC}s`
               : null;
   const isVerifiedUpgrade = upgradeRejectWhy === null;
-
-  logPlaybackDebug(
-    'SAAVN',
-    `X-MATCH "${track.title}" ${upgraded.bitrateKbps}k upgrade=${isVerifiedUpgrade} (${searchMs}ms)`,
-    `q="${query}" match="${best.track.title}" by "${best.track.artist}" score=${bestDetails.score} title=${bestDetails.titleScore} durDiff=${bestDetails.durationDiffSec ?? '?'}s${upgradeRejectWhy ? ` noUpgrade=${upgradeRejectWhy}` : ''}`
-  );
 
   return {
     isExactMatch: false,
@@ -481,20 +444,17 @@ async function resolveStandardHedged(
     : () => resolveViaJioSaavn(track, quality, cacheKey, isPrewarm, hedgeController.signal);
 
   return new Promise<StreamResult | null>((resolve) => {
-    const hedgeStartedAt = Date.now();
     let settled = false;
     let secondaryStarted = false;
     let primaryDone = false;
     let secondaryDone = false;
-    let primaryMs: number | null = null;
-    let secondaryMs: number | null = null;
     let primaryRes: MatchedStreamResult | null = null;
     let secondaryRes: MatchedStreamResult | null = null;
     let hedgeTimer: ReturnType<typeof setTimeout> | null = null;
     let graceTimer: ReturnType<typeof setTimeout> | null = null;
     let primaryFallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const finalize = (match: MatchedStreamResult | null, why: string) => {
+    const finalize = (match: MatchedStreamResult | null, _why: string) => {
       if (settled) return;
       settled = true;
       if (hedgeTimer) clearTimeout(hedgeTimer);
@@ -502,39 +462,6 @@ async function resolveStandardHedged(
       if (primaryFallbackTimer) clearTimeout(primaryFallbackTimer);
       externalSignal?.removeEventListener('abort', onExternalAbort);
       hedgeController.abort();
-      const totalMs = Date.now() - hedgeStartedAt;
-      const pTag = preferSaavn ? 'saavn' : 'yt';
-      const sTag = preferSaavn ? 'yt' : 'saavn';
-      const pStatus = !primaryDone
-        ? 'pending'
-        : primaryRes?.result?.url
-          ? `${primaryRes.result.codec ?? '?'}/${primaryRes.result.bitrateKbps ?? '?'}k(${primaryMs}ms)`
-          : `miss(${primaryMs}ms)`;
-      const sStatus = !secondaryStarted
-        ? 'not-started'
-        : !secondaryDone
-          ? 'pending'
-          : secondaryRes?.result?.url
-            ? `${secondaryRes.result.codec ?? '?'}/${secondaryRes.result.bitrateKbps ?? '?'}k/upg=${Boolean(secondaryRes.isVerifiedUpgrade)}(${secondaryMs}ms)`
-            : `miss(${secondaryMs}ms)`;
-      const chosen = match?.result
-        ? `${match.result.source} ${match.result.codec ?? '?'} ${match.result.bitrateKbps ?? '?'}k`
-        : 'null';
-      logPlaybackDebug(
-        'RESOLVE',
-        `HEDGE "${track.title}" -> ${chosen} (${totalMs}ms) [${isPrewarm ? 'prewarm' : 'play'}]`,
-        `why=${why} ${pTag}=${pStatus} ${sTag}=${sStatus}`,
-        {
-          elapsedMs: totalMs,
-          primaryMs,
-          secondaryMs,
-          why,
-          source: match?.result?.source ?? null,
-          codec: match?.result?.codec ?? null,
-          bitrateKbps: match?.result?.bitrateKbps ?? null,
-          isPrewarm,
-        }
-      );
       resolve(match?.result ?? null);
     };
 
@@ -698,7 +625,6 @@ async function resolveStandardHedged(
           secondaryRes = null;
         })
         .finally(() => {
-          secondaryMs = Date.now() - hedgeStartedAt;
           secondaryDone = true;
           maybeFinish();
         });
@@ -730,7 +656,6 @@ async function resolveStandardHedged(
         primaryRes = null;
       })
       .finally(() => {
-        primaryMs = Date.now() - hedgeStartedAt;
         primaryDone = true;
         if (!primaryRes?.result?.url && !secondaryStarted) {
           startSecondary();
@@ -786,14 +711,6 @@ export async function resolveStreamForTrack(
   if (!opts.bypassCache) {
     const cached = getFromCache(cacheKey);
     if (cached) {
-      if (!opts.isPrewarm) {
-        logPlaybackDebug(
-          'RESOLVE',
-          `CACHE HIT "${track.title}"`,
-          `${cached.source} ${cached.codec ?? '?'} ${cached.bitrateKbps ?? '?'}kbps`,
-          { cacheHit: true, source: cached.source, bitrateKbps: cached.bitrateKbps ?? null }
-        );
-      }
       return cached;
     }
 
@@ -818,7 +735,6 @@ export async function resolveStreamForTrack(
       if (!getLiveMonochromeSession()) {
         await hydrateMonochromeSession().catch(() => null);
       }
-      const raceStartedAt = Date.now();
       const flacTimeoutMs = opts.flacTimeoutMs ?? (opts.isPrewarm ? 8_000 : 5_500);
       const registry = new FlacStreamRegistry({
         monochromeUrl: opts.monochromeUrl,
@@ -827,15 +743,9 @@ export async function resolveStreamForTrack(
       });
 
       const stdController = new AbortController();
-      let stdElapsedMs: number | null = null;
-      let flacElapsedMs: number | null = null;
       const flacPromise = registry
         .resolve(track)
-        .catch(() => null)
-        .then((res) => {
-          flacElapsedMs = Date.now() - raceStartedAt;
-          return res;
-        });
+        .catch(() => null);
       const standardPromise = resolveStandardHedged(
         track,
         opts,
@@ -843,11 +753,7 @@ export async function resolveStreamForTrack(
         cacheKey,
         stdController.signal
       )
-        .catch(() => null)
-        .then((res) => {
-          stdElapsedMs = Date.now() - raceStartedAt;
-          return res;
-        });
+        .catch(() => null);
 
       // Don't stall cold song picks for 2.6s waiting for slow/dead FLAC hosts once standard
       // (YT/Saavn) has already resolved — give FLAC a tight 650ms grace after standard wins.
@@ -898,10 +804,6 @@ export async function resolveStreamForTrack(
         }
       );
 
-      const totalRaceMs = Date.now() - raceStartedAt;
-      const flacWaitMs =
-        stdElapsedMs !== null ? Math.max(0, totalRaceMs - stdElapsedMs) : 0;
-
       // Only let a non-FLAC Monochrome stream win if it actually beats standard by quality score.
       const flacCandidate = winner.flac?.url ? winner.flac : null;
       const stdCandidate = winner.std?.url ? winner.std : null;
@@ -913,50 +815,12 @@ export async function resolveStreamForTrack(
 
       if (flacCandidate && flacBeatsStd) {
         stdController.abort();
-        if (!opts.isPrewarm) {
-          const monoTag =
-            flacCandidate.codec === 'aac'
-              ? 'monochrome-aac'
-              : flacCandidate.codec === 'mp3'
-                ? 'monochrome-mp3'
-                : 'flac';
-          logPlaybackDebug(
-            'RESOLVE',
-            `FLAC RACE "${track.title}" -> ${monoTag} (${totalRaceMs}ms)`,
-            `reason=${winner.raceReason} std=${stdElapsedMs ?? '?'}ms flac=${flacElapsedMs ?? '?'}ms flacWait=${flacWaitMs}ms`,
-            {
-              elapsedMs: totalRaceMs,
-              stdElapsedMs,
-              flacElapsedMs,
-              flacWaitMs,
-              raceReason: winner.raceReason,
-              source: 'flac',
-              codec: flacCandidate.codec ?? 'flac',
-            }
-          );
-        }
         putInCache(cacheKey, flacCandidate);
         return flacCandidate;
       }
 
       const fallback = stdCandidate ?? (await standardPromise);
-      const finalMs = Date.now() - raceStartedAt;
       if (fallback?.url) {
-        if (!opts.isPrewarm) {
-          logPlaybackDebug(
-            'RESOLVE',
-            `FLAC RACE "${track.title}" -> ${fallback.source} (${finalMs}ms)`,
-            `reason=${winner.raceReason} std=${stdElapsedMs ?? '?'}ms flac=${flacElapsedMs ?? '?'}ms flacWait=${flacWaitMs}ms`,
-            {
-              elapsedMs: finalMs,
-              stdElapsedMs,
-              flacElapsedMs,
-              flacWaitMs,
-              raceReason: winner.raceReason,
-              source: fallback.source,
-            }
-          );
-        }
         // Do not poison the :flac cache for 4h if Monochrome session wasn't active yet.
         const fallbackCacheKey =
           winner.raceReason === 'std-no-session'
@@ -965,46 +829,16 @@ export async function resolveStreamForTrack(
         putInCache(fallbackCacheKey, fallback);
         return fallback;
       }
-      if (!opts.isPrewarm) {
-        logPlaybackDebug(
-          'ERROR',
-          `FLAC RACE NULL "${track.title}" (${finalMs}ms)`,
-          `reason=${winner.raceReason} std=${stdElapsedMs ?? '?'}ms flac=${flacElapsedMs ?? '?'}ms`
-        );
-      }
       return null;
     }
 
     // 6. Standard hedged YouTube <-> JioSaavn resolution
-    const resolveStart = Date.now();
     const winner = await resolveStandardHedged(track, opts, quality, cacheKey);
-    const elapsed = Date.now() - resolveStart;
     if (winner?.url) {
-      if (!opts.isPrewarm) {
-        logPlaybackDebug(
-          'RESOLVE',
-          `"${track.title}" -> ${winner.source} (${elapsed}ms)`,
-          `${winner.codec ?? '?'} ${winner.bitrateKbps ?? '?'}kbps preferAac=${Boolean(opts.preferAac)} dur=${winner.durationSec ?? 0}s`,
-          {
-            elapsedMs: elapsed,
-            cacheHit: false,
-            source: winner.source,
-            codec: winner.codec ?? null,
-            bitrateKbps: winner.bitrateKbps ?? null,
-          }
-        );
-      }
       putInCache(cacheKey, winner);
       return winner;
     }
 
-    if (!opts.isPrewarm) {
-      logPlaybackDebug(
-        'ERROR',
-        `RESOLVE NULL "${track.title}" (${elapsed}ms)`,
-        `src=${track.source} id=${track.id} preferAac=${Boolean(opts.preferAac)}`
-      );
-    }
     return null;
   })();
 

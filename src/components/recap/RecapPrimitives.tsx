@@ -44,7 +44,6 @@ import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg';
 import ViewShot, { captureRef, type ViewShotRef } from 'react-native-view-shot';
 
 import { YumaRollingText } from '@/components/yds/YumaRollingText';
-import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import { hexToRgb, hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 
@@ -147,17 +146,8 @@ function getMeshRuntimeEffect() {
   if (cachedMeshEffect === undefined) {
     try {
       cachedMeshEffect = Skia.RuntimeEffect.Make(MESH_SKSL);
-      logPlaybackDebug(
-        'RECAP',
-        cachedMeshEffect ? 'Skia mesh shader compiled' : 'Skia mesh shader returned null (fallback)'
-      );
-    } catch (err) {
+    } catch {
       cachedMeshEffect = null;
-      logPlaybackDebug(
-        'RECAP',
-        'Skia mesh shader fallback',
-        err instanceof Error ? err.message : String(err)
-      );
     }
   }
   return cachedMeshEffect;
@@ -924,15 +914,10 @@ export async function shareRecapViewPng(
           mimeType: 'image/png',
           dialogTitle: 'Share Shorty Recap Card',
         });
-        logPlaybackDebug('RECAP', 'Shared Recap card PNG');
         return 'shared';
       }
-    } catch (err) {
-      logPlaybackDebug(
-        'RECAP',
-        'PNG capture failed (falling back to SVG)',
-        err instanceof Error ? err.message : String(err)
-      );
+    } catch {
+      // Fall back to SVG share
     }
   }
   return shareRecapCardSvg(fallbackData);

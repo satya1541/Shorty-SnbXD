@@ -7,7 +7,6 @@ import {
   ArrowLeft,
   AudioLines,
   BarChart3,
-  Bug,
   CheckCircle2,
   ChevronRight,
   Database,
@@ -23,7 +22,7 @@ import {
   Subtitles,
   UserRound,
 } from 'lucide-react-native';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -41,11 +40,6 @@ import { checkForApkUpdate } from '@/services/apkUpdate';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useTabletLayout } from '@/hooks/useTabletLayout';
-import {
-  hydratePlaybackDebugEnabled,
-  isPlaybackDebugEnabled,
-  subscribePlaybackDebugEnabled,
-} from '@/services/diagnostics/playbackDebugLog';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 
@@ -135,15 +129,9 @@ export default function SettingsIndexScreen() {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>('idle');
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
-  const [debugOn, setDebugOn] = useState<boolean>(() => isPlaybackDebugEnabled());
   const [apkChecking, setApkChecking] = useState(false);
-  const [apkHint, setApkHint] = useState<string>('Download new native APK from api.sevennova.in');
+  const [apkHint, setApkHint] = useState<string>('Get the latest version of Shorty');
   const currentYear = new Date().getFullYear();
-
-  useEffect(() => {
-    void hydratePlaybackDebugEnabled().then(setDebugOn);
-    return subscribePlaybackDebugEnabled(setDebugOn);
-  }, []);
 
   const appVersion = getDisplayAppVersion();
   const channelLabel = Updates.channel ? ` · ${Updates.channel}` : '';
@@ -152,7 +140,7 @@ export default function SettingsIndexScreen() {
     if (apkChecking) return;
     haptics.click();
     setApkChecking(true);
-    setApkHint('Checking api.sevennova.in…');
+    setApkHint('Checking for a new version…');
     try {
       const res = await checkForApkUpdate({ force: true, openModalIfAvailable: true });
       if (res.status === 'update-available' && res.release) {
@@ -161,7 +149,7 @@ export default function SettingsIndexScreen() {
       } else if (res.status === 'up-to-date') {
         setApkHint(res.message ?? `Up to date (v${appVersion})`);
       } else if (res.status === 'skipped') {
-        setApkHint('APK updates are Android only');
+        setApkHint('App updates are Android only');
       } else {
         setApkHint(res.message ?? 'Could not reach update server');
       }
@@ -206,7 +194,7 @@ export default function SettingsIndexScreen() {
 
     if (__DEV__ || !Updates.isEnabled) {
       setUpdateStatus('unavailable');
-      setUpdateMessage('OTA updates work only in installed APK builds.');
+      setUpdateMessage('Updates are only available in the installed app.');
       return;
     }
 
@@ -444,12 +432,12 @@ export default function SettingsIndexScreen() {
               </View>
               <View style={styles.accountTextWrap}>
                 <Text numberOfLines={1} style={[styles.accountName, { color: palette.onSurface }]}>
-                  {isSignedIn && activeAccount ? activeAccount.name : 'Guest Session'}
+                  {isSignedIn && activeAccount ? activeAccount.name : 'Not signed in'}
                 </Text>
                 <Text numberOfLines={1} style={[styles.accountSub, { color: palette.onSurfaceVariant }]}>
                   {isSignedIn && activeAccount
                     ? activeAccount.email || activeAccount.channelHandle || 'YouTube Music connected'
-                    : 'Tap to connect YouTube Music & sync library'}
+                    : 'Tap to sign in and sync your music'}
                 </Text>
               </View>
               <ChevronRight size={20} color={palette.onSurfaceVariant} />
@@ -537,7 +525,7 @@ export default function SettingsIndexScreen() {
                 </Text>
                 <SettingsBentoTile
                   title="Integrations & Sync"
-                  description="YouTube Music library, likes & playlists"
+                  description="Sync your likes and playlists"
                   icon={<Link2 size={20} color={palette.primary} />}
                   iconBg={hexToRgba(palette.primary, 0.16)}
                   watermark={<Link2 size={76} color={hexToRgba(palette.onSurface, 0.06)} />}
@@ -551,7 +539,7 @@ export default function SettingsIndexScreen() {
                 </Text>
                 <SettingsBentoTile
                   title="Appearance"
-                  description="Theme, OLED, ambient backgrounds & motion"
+                  description="Colors, dark mode & background style"
                   icon={<Palette size={20} color={palette.tertiary} />}
                   iconBg={hexToRgba(palette.tertiary, 0.16)}
                   watermark={<Palette size={76} color={hexToRgba(palette.onSurface, 0.06)} />}
@@ -559,7 +547,7 @@ export default function SettingsIndexScreen() {
                 />
                 <SettingsBentoTile
                   title="Lyrics"
-                  description="Timing, romanization & live provider status"
+                  description="Sync timing & easy-to-read text"
                   icon={<Subtitles size={20} color={palette.primary} />}
                   iconBg={hexToRgba(palette.primary, 0.16)}
                   watermark={<Subtitles size={76} color={hexToRgba(palette.onSurface, 0.06)} />}
@@ -573,7 +561,7 @@ export default function SettingsIndexScreen() {
                 </Text>
                 <SettingsBentoTile
                   title="Player and audio"
-                  description="Lossless quality, gapless, automix & SponsorBlock"
+                  description="Sound quality, smooth switching & skip intros"
                   icon={<PlayCircle size={20} color={palette.secondary} />}
                   iconBg={hexToRgba(palette.secondary, 0.16)}
                   watermark={<PlayCircle size={76} color={hexToRgba(palette.onSurface, 0.06)} />}
@@ -582,9 +570,9 @@ export default function SettingsIndexScreen() {
                 <View style={styles.bentoRow}>
                   <SettingsBentoTile
                     half
-                    title="Audio Lab"
-                    description="Monochrome FLAC & output"
-                    badge="RAW"
+                    title="Sound Quality"
+                    description="High quality & headphones"
+                    badge="HD"
                     icon={<AudioLines size={18} color={palette.primary} />}
                     iconBg={hexToRgba(palette.primary, 0.16)}
                     watermark={<AudioLines size={64} color={hexToRgba(palette.onSurface, 0.06)} />}
@@ -593,7 +581,7 @@ export default function SettingsIndexScreen() {
                   <SettingsBentoTile
                     half
                     title="Storage & Backup"
-                    description="Scan, downloads & backup"
+                    description="Phone songs & backups"
                     icon={<Database size={18} color={palette.secondary} />}
                     iconBg={hexToRgba(palette.secondary, 0.16)}
                     watermark={<Database size={64} color={hexToRgba(palette.onSurface, 0.06)} />}
@@ -608,16 +596,16 @@ export default function SettingsIndexScreen() {
                 <SectionHeader title="Sound & Playback" />
                 <YumaSegmentGroup>
                   <YumaPreferenceRow
-                    title="AudioLab & Lossless"
-                    description="Monochrome FLAC & bit-perfect output routing"
+                    title="Sound Quality"
+                    description="Best audio quality & speaker or USB output"
                     icon={<AudioLines size={22} color={palette.primary} />}
                     showChevron
-                    badge="Raw"
+                    badge="HD"
                     onPress={() => open('/settings/audiolab')}
                   />
                   <YumaPreferenceRow
                     title="Playback & Queue"
-                    description="Lossless quality, gapless, automix & SponsorBlock"
+                    description="Sound quality, smooth switching & skip intros"
                     icon={<PlayCircle size={22} color={palette.secondary} />}
                     iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
                     showChevron
@@ -631,7 +619,7 @@ export default function SettingsIndexScreen() {
                 <YumaSegmentGroup>
                   <YumaPreferenceRow
                     title="Appearance & Motion"
-                    description="Theme, OLED, ambient backgrounds & motion"
+                    description="Colors, dark mode & background style"
                     icon={<Palette size={22} color={palette.tertiary} />}
                     iconBackgroundColor={hexToRgba(palette.tertiary, 0.14)}
                     showChevron
@@ -639,7 +627,7 @@ export default function SettingsIndexScreen() {
                   />
                   <YumaPreferenceRow
                     title="Lyrics"
-                    description="Timing, romanization & live provider status"
+                    description="Sync timing & easy-to-read text"
                     icon={<Subtitles size={22} color={palette.primary} />}
                     showChevron
                     onPress={() => open('/settings/lyrics')}
@@ -652,7 +640,7 @@ export default function SettingsIndexScreen() {
                 <YumaSegmentGroup>
                   <YumaPreferenceRow
                     title="Storage & Import"
-                    description="Local scan, downloads, backup & playlist import"
+                    description="Phone songs, downloads, backups & playlists"
                     icon={<Database size={22} color={palette.secondary} />}
                     iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
                     showChevron
@@ -660,7 +648,7 @@ export default function SettingsIndexScreen() {
                   />
                   <YumaPreferenceRow
                     title="Integrations & Sync"
-                    description="YouTube Music library, likes & playlists"
+                    description="Sync your likes and playlists"
                     icon={<Link2 size={22} color={palette.tertiary} />}
                     iconBackgroundColor={hexToRgba(palette.tertiary, 0.14)}
                     showChevron
@@ -672,29 +660,18 @@ export default function SettingsIndexScreen() {
           )}
 
           <View style={styles.section}>
-            <SectionHeader title="App & Diagnostics" />
+            <SectionHeader title="Updates" />
             <YumaSegmentGroup>
               <YumaPreferenceRow
-                title="Check for APK Update"
+                title="Check for App Update"
                 description={apkHint}
-                badge={apkChecking ? '…' : 'APK'}
+                badge={apkChecking ? '…' : 'APP'}
                 icon={<Download size={20} color={palette.primary} />}
                 iconBackgroundColor={hexToRgba(palette.primary, 0.14)}
                 showChevron
                 onPress={() => {
                   void handleCheckApkUpdate();
                 }}
-              />
-              <YumaPreferenceRow
-                title="Playback Debug Logs"
-                description="Toggle recording & export .json report"
-                badge={debugOn ? 'ON' : 'OFF'}
-                icon={<Bug size={20} color={debugOn ? '#34D399' : palette.onSurfaceVariant} />}
-                iconBackgroundColor={
-                  debugOn ? hexToRgba('#34D399', 0.16) : hexToRgba(palette.onSurface, 0.08)
-                }
-                showChevron
-                onPress={() => open('/settings/debug' as Href)}
               />
             </YumaSegmentGroup>
           </View>

@@ -25,13 +25,13 @@ import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 
 const LYRICS_PROVIDERS: { name: string; type: string; rank: number; status: 'full' | 'partial' }[] = [
-  { name: 'lrc.red', type: 'Word-synced TTML (by ISRC) · Live', rank: 1, status: 'full' },
-  { name: 'YouLy+', type: 'Word-synced TTML (binimum.org) · Live', rank: 2, status: 'full' },
-  { name: 'LRCLIB', type: 'Line-synced open library · Live', rank: 3, status: 'full' },
-  { name: 'BetterLyrics', type: 'Cached tracks only (401 uncached)', rank: 4, status: 'partial' },
-  { name: 'Unison', type: 'Partial (global meta lookup)', rank: 5, status: 'partial' },
-  { name: 'KuGou', type: 'Partial (global / East Asian)', rank: 6, status: 'partial' },
-  { name: 'YouTube Music', type: 'In-app InnerTube browse fallback', rank: 7, status: 'partial' },
+  { name: 'lrc.red', type: 'Word-by-word synced lyrics · Active', rank: 1, status: 'full' },
+  { name: 'YouLy+', type: 'Word-by-word synced lyrics · Active', rank: 2, status: 'full' },
+  { name: 'LRCLIB', type: 'Line-by-line synced lyrics · Active', rank: 3, status: 'full' },
+  { name: 'BetterLyrics', type: 'Backup for popular saved songs', rank: 4, status: 'partial' },
+  { name: 'Unison', type: 'Backup lyrics source', rank: 5, status: 'partial' },
+  { name: 'KuGou', type: 'Backup for global & Asian songs', rank: 6, status: 'partial' },
+  { name: 'YouTube Music', type: 'Backup from YouTube Music', rank: 7, status: 'partial' },
 ];
 
 export default function LyricsSettingsScreen() {
@@ -64,7 +64,7 @@ export default function LyricsSettingsScreen() {
               Lyrics
             </Text>
             <Text style={[styles.topSubtitle, { color: palette.onSurfaceVariant }]}>
-              Timing, romanization & provider status
+              Timing, easy-to-read text & sources
             </Text>
           </View>
         </View>
@@ -91,8 +91,8 @@ export default function LyricsSettingsScreen() {
             />
             <YumaSegmentGroup>
               <YumaSwitchRow
-                title="Romanize Lyrics"
-                description="Transliterate Hangul, Kana, Devanagari & Cyrillic"
+                title="Easy-to-Read Lyrics"
+                description="Show foreign lyrics using English letters"
                 icon={<Languages size={22} color={palette.primary} />}
                 checked={appearance.romanizeLyrics}
                 onCheckedChange={(checked) => updateAppearance({ romanizeLyrics: checked })}
@@ -103,7 +103,7 @@ export default function LyricsSettingsScreen() {
                   <View style={styles.sliderLabelRow}>
                     <Timer size={18} color={palette.secondary} />
                     <Text style={[styles.sliderTitle, { color: palette.onSurface }]}>
-                      Sync Offset
+                      Lyrics Timing
                     </Text>
                   </View>
                   <Text style={[styles.sliderValue, { color: palette.secondary }]}>
@@ -130,8 +130,8 @@ export default function LyricsSettingsScreen() {
           {/* 7-Provider Waterfall Status */}
           <View style={styles.section}>
             <SectionHeader
-              title="Lyrics Waterfall"
-              subtitle="Green = fully live · Amber = partial or cached-only"
+              title="Lyrics Sources"
+              subtitle="Green = best · Yellow = backup"
             />
             <YumaSegmentGroup>
               {LYRICS_PROVIDERS.map((p) => (

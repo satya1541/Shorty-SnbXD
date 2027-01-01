@@ -27,7 +27,6 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { resolveStreamForTrack } from '@/services/api';
-import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import { getCachedAudioUri, getOfflineUri } from '@/services/media';
 import { getAudioLabSettings, getPlaybackSettings } from '@/services/storage';
 import type { Track } from '@/types/music';
@@ -196,33 +195,17 @@ export function useRecapSnippetPlayer(): UseRecapSnippetPlayerResult {
       const existing = inFlightRef.current.get(track.id);
       if (existing) return existing;
 
-      const t0 = Date.now();
       const promise = resolveSnippetUrl(track)
         .then((url) => {
           if (url) {
-            logPlaybackDebug(
-              'RECAP',
-              `Snippet resolved "${track.title}"`,
-              `${Date.now() - t0}ms`,
-              { trackId: track.id, resolveMs: Date.now() - t0, cacheHit: false }
-            );
             urlCacheRef.current.set(track.id, {
               url,
               expiresAt: Date.now() + URL_CACHE_FALLBACK_TTL_MS,
             });
-          } else {
-            logPlaybackDebug('RECAP', `Snippet miss "${track.title}"`, `no URL (${Date.now() - t0}ms)`);
           }
           return url;
         })
-        .catch((err) => {
-          logPlaybackDebug(
-            'RECAP',
-            `Snippet resolve error "${track.title}"`,
-            err instanceof Error ? err.message : String(err)
-          );
-          return null;
-        })
+        .catch(() => null)
         .finally(() => {
           inFlightRef.current.delete(track.id);
         });
@@ -377,12 +360,7 @@ export function useRecapSnippetPlayer(): UseRecapSnippetPlayerResult {
           });
           player.loop = true;
           player.volume = 0;
-        } catch (err) {
-          logPlaybackDebug(
-            'RECAP',
-            `Snippet player error "${track.title}"`,
-            err instanceof Error ? err.message : String(err)
-          );
+        } catch {
           safeRemove(player);
           return;
         }
@@ -419,11 +397,6 @@ export function useRecapSnippetPlayer(): UseRecapSnippetPlayerResult {
                 status.duration > 0 ? status.duration : track.durationSec;
               const targetSec = computeHighlightOffsetSec(effectiveDuration);
               if (targetSec > 0.5) {
-                logPlaybackDebug(
-                  'RECAP',
-                  `Snippet seek "${track.title}"`,
-                  `to ${targetSec.toFixed(1)}s / ${effectiveDuration.toFixed(1)}s`
-                );
                 slot.player
                   .seekTo(targetSec)
                   .catch(() => {})

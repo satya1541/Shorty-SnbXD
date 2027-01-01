@@ -21,10 +21,6 @@ import { AppState, Platform } from 'react-native';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import {
-  hydratePlaybackDebugEnabled,
-  logPlaybackDebug,
-} from '@/services/diagnostics/playbackDebugLog';
-import {
   deleteCachedLyrics,
   getCachedLyrics,
   initDatabase,
@@ -437,7 +433,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
   const handleTrackFinishedRef = useRef<() => Promise<void>>(async () => undefined);
   const didFallbackAacForTrackIdRef = useRef<string | null>(null);
   const lastLockScreenDurTrackIdRef = useRef<string | null>(null);
-  const ttfsStartRef = useRef<{ trackId: string; title: string; tappedAt: number; resolveMs: number | null; source: string | null; logged: boolean } | null>(null);
   const isLoadingStreamRef = useRef(false);
   const awaitingNewSourceStartRef = useRef(false);
   const hasPlayedCurrentSourceRef = useRef(false);
@@ -581,7 +576,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
           'playbackMediaAction',
           (event) => {
             if (slot !== activeSlotRef.current) return;
-            logPlaybackDebug('LOCKSCREEN', `remote action: ${event?.action ?? '?'}`, `slot=${slot}`);
             if (event?.action === 'next') {
               void remoteHandlersRef.current.skipNext();
             } else if (event?.action === 'previous') {
@@ -837,7 +831,15 @@ export function AudioProvider({ children }: AudioProviderProps) {
 
   const loadCanvasInternal = useCallback(async (track: Track): Promise<void> => {
     const reqId = ++canvasRequestIdRef.current;
-    if (!appearanceRef.current.canvasEnabled) {
+    const ap = appearanceRef.current;
+    // Skip network calls completely when Canvas can never be displayed (saves battery & data).
+    if (
+      !ap.canvasEnabled ||
+      ap.reduceMotion ||
+      !ap.livePlayerBackground ||
+      Platform.OS === 'web' ||
+      (AppState.currentState ?? 'active') !== 'active'
+    ) {
       setCurrentCanvas(null);
       return;
     }
@@ -946,21 +948,8 @@ export function AudioProvider({ children }: AudioProviderProps) {
       setActiveStreamCodec(null);
       setActiveStreamBitrateKbps(null);
       didFallbackAacForTrackIdRef.current = null;
-      ttfsStartRef.current = {
-        trackId: track.id,
-        title: track.title,
-        tappedAt: Date.now(),
-        resolveMs: null,
-        source: null,
-        logged: false,
-      };
       currentTrackRef.current = track;
       setCurrentTrack(track);
-      logPlaybackDebug(
-        'SKIP',
-        `load "${track.title}"`,
-        `${track.source}:${track.id} dur=${track.durationSec || 0}s preload=${preloadedTrackIdRef.current === track.id}`
-      );
 
       // Update lock-screen/notification metadata on the player that will actually own this track
       // (avoid binding the OLD active player when a different slot already preloaded this track).
@@ -1087,11 +1076,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
             safeSetVolume(oldPlayer, 0);
             activeSlotRef.current = newSlot;
             loadedTrackIdRef.current = track.id;
-            logPlaybackDebug(
-              'SLOT',
-              `preloaded swap "${track.title}" -> ${newSlot}`,
-              `${preloadedStream.source} ${preloadedStream.codec ?? '?'} ${preloadedStream.bitrateKbps ?? '?'}kbps`
-            );
             safeSetVolume(newPlayer, 1);
             applyRateToPlayer(newPlayer, playbackSettingsRef.current.playbackSpeed);
             syncLockScreen(newPlayer, track);
@@ -1135,7 +1119,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
             ? getCachedStreamForTrack(track, buildResolveOptions())
             : null;
         let resolved: StreamResult | null = cachedStream;
-        const resolveCallStart = Date.now();
         if (!resolved?.url) {
           const abortController = new AbortController();
           activeResolveAbortRef.current = abortController;
@@ -1147,10 +1130,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
             }
           }
         }
-        if (ttfsStartRef.current?.trackId === track.id) {
-          ttfsStartRef.current.resolveMs = cachedStream ? 0 : Date.now() - resolveCallStart;
-          ttfsStartRef.current.source = resolved?.source ?? null;
-        }
         if (
           reqId !== loadRequestIdRef.current ||
           currentTrackRef.current?.id !== track.id
@@ -1159,11 +1138,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
         }
 
         if (!resolved?.url) {
-          logPlaybackDebug(
-            'ERROR',
-            `no stream for "${track.title}"`,
-            `${track.source}:${track.id}`
-          );
           console.warn(
             `[AudioContext] No playable stream resolved for "${track.title}" (${track.source}:${track.id})`
           );
@@ -1208,11 +1182,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
         };
         player.replace(source);
         loadedTrackIdRef.current = track.id;
-        logPlaybackDebug(
-          'PLAYER',
-          `replace(${activeSlotRef.current}) "${track.title}"`,
-          `${resolved.source} ${resolved.codec ?? '?'} ${resolved.bitrateKbps ?? '?'}kbps hdr=${Boolean(resolved.headers && Object.keys(resolved.headers).length > 0)}`
-        );
         safeSetVolume(player, 1);
         applyRateToPlayer(player, playbackSettingsRef.current.playbackSpeed);
         if (resolved.durationSec && resolved.durationSec > 0 && lastDurationSecRef.current <= 0) {
@@ -1727,17 +1696,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
         errorCause?: string | null;
       };
       const nativeError = errStatus.error;
-      if (nativeError) {
-        logPlaybackDebug(
-          'ERROR',
-          `ExoPlayer ${errStatus.errorCode ?? 'ERROR'} "${track?.title ?? '?'}"`,
-          `http=${errStatus.errorHttpStatus ?? 'n/a'} ${errStatus.errorCause ?? nativeError}`,
-          {
-            errorCode: errStatus.errorCode ?? null,
-            httpStatus: errStatus.errorHttpStatus ?? null,
-          }
-        );
-      }
       if (nativeError && track && didFallbackAacForTrackIdRef.current !== track.id) {
         const isTransientNetworkError =
           errStatus.errorCode === 'ERROR_CODE_IO_NETWORK_CONNECTION_FAILED' ||
@@ -1745,11 +1703,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
           /UnknownHostException|Unable to resolve host|SocketTimeoutException/i.test(
             String(errStatus.errorCause ?? nativeError)
           );
-        logPlaybackDebug(
-          'FALLBACK',
-          `ExoPlayer error on "${track.title}" -> ${isTransientNetworkError ? 'retry stream (network backoff)' : 'retry AAC'}`,
-          String(nativeError)
-        );
         didFallbackAacForTrackIdRef.current = track.id;
         const retryReqId = ++loadRequestIdRef.current;
         const fallbackDur =
@@ -1874,28 +1827,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
         hasPlayedCurrentSourceRef.current = true;
       }
 
-      // Measure exact Time-to-First-Sound (tap -> first audible frame).
-      const ttfs = ttfsStartRef.current;
-      if (
-        ttfs &&
-        !ttfs.logged &&
-        track &&
-        ttfs.trackId === track.id &&
-        status.playing &&
-        positionSec > 0.08
-      ) {
-        ttfs.logged = true;
-        const totalMs = now - ttfs.tappedAt;
-        const bufferMs =
-          ttfs.resolveMs !== null ? Math.max(0, totalMs - ttfs.resolveMs) : null;
-        logPlaybackDebug(
-          'TTFS',
-          `"${ttfs.title}" started in ${totalMs}ms`,
-          `src=${ttfs.source ?? '?'} resolve=${ttfs.resolveMs ?? '?'}ms buffer=${bufferMs ?? '?'}ms`,
-          { ttfsMs: totalMs, resolveMs: ttfs.resolveMs, bufferMs }
-        );
-      }
-
       lastPositionSecRef.current = positionSec;
       if (durationSec > 0) {
         lastDurationSecRef.current = durationSec;
@@ -1999,11 +1930,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
           positionSec >= durationSec - 0.35 &&
           status.playbackState === 'ended');
       if (isNaturalEnd && !isCrossfadingRef.current && !awaitingNewSourceStartRef.current && hasPlayedCurrentSourceRef.current && elapsedSinceReplaceMs >= 1200) {
-        logPlaybackDebug(
-          'EOF',
-          `natural end "${track?.title ?? '?'}"`,
-          `didJustFinish=${Boolean(status.didJustFinish)} state=${status.playbackState ?? '?'} pos=${positionSec.toFixed(1)}/${durationSec.toFixed(1)}s`
-        );
         void handleTrackFinished();
       }
     },
@@ -2028,7 +1954,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
   useEffect(() => {
     let mounted = true;
 
-    void hydratePlaybackDebugEnabled();
     void ensureBackgroundAudioMode();
     // Pre-warm InnerTube guest visitorData immediately so the first cold song pick doesn't wait.
     void InnerTube.ensureVisitorData().catch(() => {});
@@ -2243,17 +2168,26 @@ export function AudioProvider({ children }: AudioProviderProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Re-fetch or clear Canvas when user toggles appearance.canvasEnabled.
+  // Re-fetch or clear Canvas when user toggles Canvas / Motion / Background settings.
   useEffect(() => {
     const track = currentTrackRef.current;
-    if (!appearance.canvasEnabled) {
+    if (
+      !appearance.canvasEnabled ||
+      appearance.reduceMotion ||
+      !appearance.livePlayerBackground
+    ) {
       setCurrentCanvas(null);
       return;
     }
     if (track) {
       void loadCanvasInternal(track);
     }
-  }, [appearance.canvasEnabled, loadCanvasInternal]);
+  }, [
+    appearance.canvasEnabled,
+    appearance.livePlayerBackground,
+    appearance.reduceMotion,
+    loadCanvasInternal,
+  ]);
 
   // Fallback polling if native playbackStatusUpdate stalls (>500ms foreground, >1500ms background),
   // keeping the scrubber & play state synchronized smoothly even on Android ExoPlayer quirks.
@@ -2744,7 +2678,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
     const track = currentTrackRef.current;
     if (!track) return false;
     const liked = await toggleLike(track);
-    logPlaybackDebug('LIKE', `${liked ? 'Liked' : 'Unliked'} "${track.title}"`, `${track.source}:${track.id}`);
     queueManager.updateTrackFlags(track.id, {
       liked,
       ...(liked ? { disliked: false } : {}),
@@ -2763,7 +2696,6 @@ export function AudioProvider({ children }: AudioProviderProps) {
     const track = currentTrackRef.current;
     if (!track) return false;
     const disliked = await toggleDislike(track);
-    logPlaybackDebug('LIKE', `${disliked ? 'Disliked' : 'Cleared dislike'} "${track.title}"`, `${track.source}:${track.id}`);
     queueManager.updateTrackFlags(track.id, {
       disliked,
       ...(disliked ? { liked: false } : {}),

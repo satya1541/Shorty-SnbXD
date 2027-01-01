@@ -10,7 +10,6 @@ import modeEcb from 'crypto-js/mode-ecb';
 import padPkcs7 from 'crypto-js/pad-pkcs7';
 import TripleDES from 'crypto-js/tripledes';
 import type { Album, Artist, ArtistRef, Playlist, StreamingQuality, Track } from '@/types/music';
-import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import { cleanText, decodeHtmlEntities, fetchJsonWithTimeout, formatArtistsDisplay, upscaleThumbnailUrl } from './utils';
 
 const SAAVN_API_BASE = 'https://www.jiosaavn.com/api.php';
@@ -246,23 +245,15 @@ export async function searchSongsWithStreams(
   const trimmed = query.trim();
   if (!trimmed || signal?.aborted) return [];
   const url = buildSaavnUrl('search.getResults', { q: trimmed, p: page, n: limit });
-  const startedAt = Date.now();
   const data = await fetchJsonWithTimeout<{ results?: unknown[] }>(
     url,
     { headers: SAAVN_HEADERS, ...(signal ? { signal } : {}) },
     timeoutMs
   );
   const rows = Array.isArray(data?.results) ? data.results : [];
-  const parsed = rows
+  return rows
     .map((r) => parseSaavnSongRaw(r, quality))
     .filter((x): x is SaavnSongWithStream => x !== null);
-  logPlaybackDebug(
-    'SAAVN',
-    `search "${trimmed}" -> ${parsed.length} (${Date.now() - startedAt}ms)`,
-    data ? undefined : 'timeout/null',
-    { elapsedMs: Date.now() - startedAt, count: parsed.length }
-  );
-  return parsed;
 }
 
 export async function searchAlbums(query: string, limit: number = 15, page: number = 1): Promise<Album[]> {
@@ -339,14 +330,12 @@ export async function getSongById(
   const cleanId = songId.trim();
   if (!cleanId || signal?.aborted) return null;
   const url = buildSaavnUrl('song.getDetails', { pids: cleanId });
-  const startedAt = Date.now();
   const data = await fetchJsonWithTimeout<JsonRecord>(
     url,
-    { headers: SAAVN_HEADERS, ...(signal ? { signal } : {}) },
+    { headers: { ...SAAVN_HEADERS }, ...(signal ? { signal } : {}) },
     timeoutMs
   );
   if (!data) {
-    logPlaybackDebug('SAAVN', `getSongById ${cleanId} null (${Date.now() - startedAt}ms)`);
     return null;
   }
 
@@ -355,14 +344,7 @@ export async function getSongById(
     : Object.values(data).filter((v) => v && typeof v === 'object' && 'id' in (v as object));
 
   const first = songs[0];
-  const parsed = parseSaavnSongRaw(first, quality);
-  logPlaybackDebug(
-    'SAAVN',
-    `getSongById ${cleanId} -> ${parsed ? `${parsed.bitrateKbps}kbps` : 'miss'} (${Date.now() - startedAt}ms)`,
-    parsed ? `is320False=${Boolean(parsed.is320ExplicitlyFalse)}` : undefined,
-    { elapsedMs: Date.now() - startedAt, bitrate: parsed?.bitrateKbps ?? 0 }
-  );
-  return parsed;
+  return parseSaavnSongRaw(first, quality);
 }
 
 export async function getAlbumDetails(albumId: string): Promise<Album | null> {

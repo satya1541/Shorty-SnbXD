@@ -42,7 +42,6 @@ import {
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useTabletLayout } from '@/hooks/useTabletLayout';
-import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import { songDao, type SearchHistoryRow } from '@/db';
 import {
   InnerTube,
@@ -369,7 +368,6 @@ export default function SearchScreen() {
           return;
         }
 
-        const searchStartAt = Date.now();
         if (targetEngine === 'jiosaavn') {
           const [songs, albums, artists, playlists] = await Promise.all([
             targetFilter === 'all' || targetFilter === 'songs'
@@ -385,12 +383,6 @@ export default function SearchScreen() {
               ? JioSaavn.searchPlaylists(trimmed, 12)
               : Promise.resolve([]),
           ]);
-          logPlaybackDebug(
-            'SEARCH',
-            `jiosaavn "${trimmed}" -> ${songs.length}s ${albums.length}a (${Date.now() - searchStartAt}ms)`,
-            `filter=${targetFilter}`,
-            { elapsedMs: Date.now() - searchStartAt, songs: songs.length }
-          );
           if (seq === searchSeqRef.current) {
             setResults({ songs, videos: [], albums, artists, playlists });
           }
@@ -447,12 +439,6 @@ export default function SearchScreen() {
           artists: yt.artists,
           playlists: yt.playlists,
         });
-        logPlaybackDebug(
-          'SEARCH',
-          `youtube "${trimmed}" -> ${yt.songs.length}s ${yt.videos.length}v ${yt.albums.length}a (${Date.now() - searchStartAt}ms)`,
-          `filter=${targetFilter}`,
-          { elapsedMs: Date.now() - searchStartAt, songs: yt.songs.length, videos: yt.videos.length }
-        );
 
         if (checkIds.length > 0) {
           void batchFetchVotes(checkIds, { maxItems: 12 }).then((votesMap) => {
@@ -465,12 +451,7 @@ export default function SearchScreen() {
             setRydPenalties(penalties);
           });
         }
-      } catch (err) {
-        logPlaybackDebug(
-          'ERROR',
-          `search failed "${trimmed}" (${targetEngine})`,
-          err instanceof Error ? err.message : String(err)
-        );
+      } catch {
         if (seq === searchSeqRef.current) {
           setResults(EMPTY_RESULTS);
         }

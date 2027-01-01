@@ -62,7 +62,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useTabletLayout } from '@/hooks/useTabletLayout';
 import { songDao } from '@/db';
-import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import { hexToRgba } from '@/theme/palette';
 import { FontFamily, Radius, Spacing } from '@/theme/tokens';
 import type { ArtistRef, RecapStats, Track } from '@/types/music';
@@ -141,7 +140,6 @@ export default function RecapScreen() {
   // Pause main audio on mount if playing; release snippet & resume on unmount
   useEffect(() => {
     const wasPlaying = isPlayingRef.current;
-    logPlaybackDebug('RECAP', 'Opened Recap screen', `wasMainPlaying=${wasPlaying}`);
     if (wasPlaying) {
       wasPlayingOnMountRef.current = true;
       void togglePlayPauseRef.current().catch(() => {});
@@ -149,11 +147,6 @@ export default function RecapScreen() {
 
     return () => {
       const willResume = wasPlayingOnMountRef.current && !didPlayNewTrackRef.current;
-      logPlaybackDebug(
-        'RECAP',
-        'Closed Recap screen',
-        `resumeMain=${willResume} playedNew=${didPlayNewTrackRef.current}`
-      );
       snippetRef.current.stopAndRelease();
       if (willResume) {
         void togglePlayPauseRef.current().catch(() => {});
@@ -164,33 +157,15 @@ export default function RecapScreen() {
   // Load recap stats whenever period changes
   useEffect(() => {
     let active = true;
-    const t0 = Date.now();
     songDao
       .getRecapStats(periodDays)
       .then((data) => {
         if (!active) return;
-        logPlaybackDebug(
-          'RECAP',
-          `Stats loaded (${periodDays}d)`,
-          `${Date.now() - t0}ms plays=${data.totalPlays} tracks=${data.uniqueTracks} artists=${data.uniqueArtists}`,
-          {
-            periodDays,
-            loadMs: Date.now() - t0,
-            totalPlays: data.totalPlays,
-            uniqueTracks: data.uniqueTracks,
-            uniqueArtists: data.uniqueArtists,
-          }
-        );
         setStats(data);
         setActiveIndex(0);
       })
-      .catch((err) => {
+      .catch(() => {
         if (!active) return;
-        logPlaybackDebug(
-          'RECAP',
-          `Stats load failed (${periodDays}d)`,
-          err instanceof Error ? err.message : String(err)
-        );
         setStats(null);
       })
       .finally(() => {
@@ -236,12 +211,6 @@ export default function RecapScreen() {
   // Drive slide transition, palette extraction, snippet sync & prewarm on slide change
   useEffect(() => {
     if (!activeSlide) return;
-
-    logPlaybackDebug(
-      'RECAP',
-      `Slide ${safeIndex + 1}/${slides.length}: ${activeSlide.id}`,
-      activeSlide.previewTrack ? `snippet="${activeSlide.previewTrack.title}"` : 'no snippet'
-    );
 
     const cleanupPalette = selectPaletteFromUrl(activeSlide.paletteUrl);
 

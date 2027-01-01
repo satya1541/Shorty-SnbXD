@@ -7,6 +7,7 @@ import * as Linking from 'expo-linking';
 import { Stack, router } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SplashScreen from 'expo-splash-screen';
+import { setVideoCacheSizeAsync } from 'expo-video';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
@@ -33,6 +34,8 @@ import { POPPINS_FONT_ASSETS } from '@/theme';
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const STARTUP_TIMEOUT_MS = 3500;
+const CANVAS_VIDEO_CACHE_MAX_BYTES = 250 * 1024 * 1024; // 250 MB LRU cap (oldest videos auto-evict)
+let canvasCacheCapApplied = false;
 
 function parseShortyDeepLink(url: string): { host: string; action: string } | null {
   try {
@@ -62,6 +65,13 @@ function ShortyShell() {
   const lastOrientationModeRef = useRef<'phone' | 'tablet' | null>(null);
   const [showSplash, setShowSplash] = useState(true);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+
+  // Cap expo-video's LRU cache at 250 MB once at startup (before any Canvas player mounts).
+  useEffect(() => {
+    if (Platform.OS === 'web' || canvasCacheCapApplied) return;
+    canvasCacheCapApplied = true;
+    void setVideoCacheSizeAsync(CANVAS_VIDEO_CACHE_MAX_BYTES).catch(() => {});
+  }, []);
 
   // Keep phones locked to portrait while letting tablets (sw600dp+) rotate freely.
   useEffect(() => {
@@ -164,7 +174,6 @@ function ShortyShell() {
           <Stack.Screen name="settings/lyrics" />
           <Stack.Screen name="settings/storage" />
           <Stack.Screen name="settings/integrations" />
-          <Stack.Screen name="settings/debug" />
         </Stack>
       </YumaBackdropShell>
 

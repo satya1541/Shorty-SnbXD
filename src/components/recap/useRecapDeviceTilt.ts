@@ -12,7 +12,6 @@ import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 
-import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 
 const UPDATE_INTERVAL_MS = 32; // ~30Hz sensor sampling, plenty smooth with smoothing
 const FOLLOW = 0.85;
@@ -69,7 +68,6 @@ export function useRecapDeviceTilt(
       if (disposed || subscription) return;
       try {
         const available = await DeviceMotion.isAvailableAsync();
-        logPlaybackDebug('RECAP', `DeviceMotion available=${available}`);
         if (!available || disposed || AppState.currentState !== 'active') return;
         DeviceMotion.setUpdateInterval(UPDATE_INTERVAL_MS);
         restBeta = Number.NaN;
@@ -97,12 +95,8 @@ export function useRecapDeviceTilt(
           rotationX.value += (targetX - rotationX.value) * SMOOTH;
           rotationY.value += (targetY - rotationY.value) * SMOOTH;
         });
-      } catch (err) {
-        logPlaybackDebug(
-          'RECAP',
-          'DeviceMotion unavailable',
-          err instanceof Error ? err.message : String(err)
-        );
+      } catch {
+        // Ignore unavailable motion sensor
       }
     };
 

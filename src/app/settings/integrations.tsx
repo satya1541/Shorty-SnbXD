@@ -216,10 +216,10 @@ export default function IntegrationsSettingsScreen() {
           </YumaPressable>
           <View style={styles.topTitleWrap}>
             <Text style={[styles.topTitle, { color: palette.onSurface }]}>
-              Integrations & Sync
+              Account & Sync
             </Text>
             <Text style={[styles.topSubtitle, { color: palette.onSurfaceVariant }]}>
-              YouTube Music library, likes & playlists
+              Keep your likes and playlists in sync
             </Text>
           </View>
         </View>
@@ -245,8 +245,8 @@ export default function IntegrationsSettingsScreen() {
           {/* YouTube Music Direct Sync */}
           <View style={styles.section}>
             <SectionHeader
-              title="YouTube Music Direct Sync"
-              subtitle="Direct library, likes & playlist sync"
+              title="YouTube Music"
+              subtitle="Keep your likes and playlists up to date"
             />
             <YumaSegmentGroup>
               <YumaPreferenceRow
@@ -363,7 +363,7 @@ export default function IntegrationsSettingsScreen() {
                 title={
                   syncMode === 'liked' ? 'Syncing Liked Songs...' : 'Sync Liked Songs'
                 }
-                description="Preserve offline & local tracks in SQLite"
+                description="Your saved phone songs stay safe"
                 icon={<Heart size={20} color={palette.secondary} />}
                 iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
                 trailing={
@@ -380,7 +380,7 @@ export default function IntegrationsSettingsScreen() {
                 title={
                   syncMode === 'playlists' ? 'Syncing Playlists...' : 'Sync Playlists'
                 }
-                description="Match & update YouTube Music library playlists"
+                description="Update your playlists from YouTube Music"
                 icon={<ListMusic size={20} color={palette.tertiary} />}
                 iconBackgroundColor={hexToRgba(palette.tertiary, 0.14)}
                 trailing={
@@ -401,7 +401,7 @@ export default function IntegrationsSettingsScreen() {
             <YumaSegmentGroup>
               <YumaPreferenceRow
                 title={`Shorty v${appVersion}`}
-                description="Expo SDK 58 • YDS 2.2 • Local-first multi-engine player"
+                description="Made for simple, high-quality music listening"
                 icon={<Info size={22} color={palette.primary} />}
               />
               <YumaPreferenceRow

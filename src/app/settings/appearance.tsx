@@ -83,7 +83,7 @@ export default function AppearanceSettingsScreen() {
               Appearance & Motion
             </Text>
             <Text style={[styles.topSubtitle, { color: palette.onSurfaceVariant }]}>
-              YDS 2.2 palette, canvas & ergonomics
+              Colors, backgrounds & animations
             </Text>
           </View>
         </View>
@@ -114,8 +114,8 @@ export default function AppearanceSettingsScreen() {
 
               {isDark ? (
                 <YumaSwitchRow
-                  title="Pure Black OLED"
-                  description="True #000000 canvas for OLED battery savings"
+                  title="Pure Black"
+                  description="True black background that saves battery"
                   icon={<Moon size={22} color={palette.primary} />}
                   checked={appearance.pureBlack}
                   onCheckedChange={(checked) => updateAppearance({ pureBlack: checked })}
@@ -123,8 +123,8 @@ export default function AppearanceSettingsScreen() {
               ) : null}
 
               <YumaSwitchRow
-                title="Dynamic Cover Color"
-                description="Tint entire UI from the active track artwork"
+                title="Match Song Colors"
+                description="Change app colors to match the playing song"
                 icon={<Droplets size={22} color={palette.secondary} />}
                 iconBackgroundColor={hexToRgba(palette.secondary, 0.14)}
                 checked={appearance.dynamicCoverColor}
@@ -136,8 +136,8 @@ export default function AppearanceSettingsScreen() {
               <YumaGlassCard style={styles.chipsCard}>
                 <Text style={[styles.subLabel, { color: palette.onSurfaceVariant }]}>
                   {appearance.dynamicCoverColor
-                    ? 'Fallback Seed Accent'
-                    : 'Seed Accent Color'}
+                    ? 'Default Accent Color'
+                    : 'Accent Color'}
                 </Text>
                 <View style={styles.swatchRow}>
                   {SEED_SWATCHES.map((hex) => {
@@ -172,7 +172,7 @@ export default function AppearanceSettingsScreen() {
 
           {/* Animated Background */}
           <View style={styles.section}>
-            <SectionHeader title="Home Animated Background" subtitle="UI-thread Reanimated ambient layer" />
+            <SectionHeader title="Background Style" subtitle="Choose how the home screen looks" />
             <YumaGlassCard style={styles.chipsCard}>
               <View style={styles.chipWrap}>
                 {BACKGROUND_STYLES.map((opt) => (
@@ -195,15 +195,15 @@ export default function AppearanceSettingsScreen() {
             <SectionHeader title="Visual Effects & Motion" />
             <YumaSegmentGroup>
               <YumaSwitchRow
-                title="Motion Canvas"
-                description="Looping animated visuals behind the player"
+                title="Moving Artwork"
+                description="Play short looping videos behind songs"
                 icon={<Clapperboard size={22} color={palette.primary} />}
                 checked={appearance.canvasEnabled}
                 onCheckedChange={(checked) => updateAppearance({ canvasEnabled: checked })}
               />
               <YumaSwitchRow
-                title="Reduce Motion"
-                description="Disable spring stretches and ambient loops"
+                title="Less Animation"
+                description="Keep transitions simple and calm"
                 icon={<Wind size={22} color={palette.primary} />}
                 checked={appearance.reduceMotion}
                 onCheckedChange={(checked) => updateAppearance({ reduceMotion: checked })}
@@ -215,7 +215,7 @@ export default function AppearanceSettingsScreen() {
           <YumaSegmentGroup>
             <YumaPreferenceRow
               title="Reset Appearance"
-              description="Restore default YDS 2.2 dark rose-gold theme"
+              description="Go back to the default colors and style"
               icon={<RotateCcw size={20} color={palette.error} />}
               iconBackgroundColor={hexToRgba(palette.error, 0.14)}
               onPress={() => {

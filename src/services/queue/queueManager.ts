@@ -1,5 +1,4 @@
 import type { QueueSnapshot, RepeatMode, Track } from '@/types/music';
-import { logPlaybackDebug } from '@/services/diagnostics/playbackDebugLog';
 import {
   getBlockedArtistIdsCached,
   getBlockedArtistNamesCached,
@@ -267,11 +266,6 @@ export class QueueManager {
       this.originRoute = filtered.originRoute ?? null;
 
       if (filtered.items.length === 0) {
-        logPlaybackDebug(
-          'QUEUE',
-          'Initial radio/queue returned empty',
-          preload ? `kept preload "${preload.title}"` : 'no preload'
-        );
         // NEVER wipe a valid playing/preloaded track just because remote radio returned empty
         // (e.g. JioSaavn ID sent to YouTube or temporary network drop) — keeps mini-player visible!
         if (preload && !isPreloadBlocked) {
@@ -394,12 +388,7 @@ export class QueueManager {
         let rawBatch: Track[];
         try {
           rawBatch = await queue.nextPage();
-        } catch (error) {
-          logPlaybackDebug(
-            'ERROR',
-            'Shuffle expansion nextPage failed',
-            error instanceof Error ? error.message : String(error)
-          );
+        } catch {
           return;
         }
         if (expectedGeneration !== this.playGeneration || this.currentQueue !== queue) {
@@ -837,7 +826,6 @@ export class QueueManager {
     if (this.paginationInFlight) return this.paginationInFlight;
     const queue = this.currentQueue;
     if (!queue.hasNextPage()) return;
-    logPlaybackDebug('QUEUE', `pagination start (items=${this.items.length})`);
 
     const generation = this.playGeneration;
     this.isLoadingMore = true;
@@ -848,12 +836,7 @@ export class QueueManager {
         let rawBatch: Track[];
         try {
           rawBatch = await queue.nextPage();
-        } catch (error) {
-          logPlaybackDebug(
-            'ERROR',
-            'Queue pagination nextPage failed',
-            error instanceof Error ? error.message : String(error)
-          );
+        } catch {
           return;
         }
         if (generation !== this.playGeneration || this.currentQueue !== queue) return;
@@ -934,7 +917,6 @@ export class QueueManager {
   async onInfiniteQueueEnabled(): Promise<void> {
     if (!this.autoLoadMore) return;
     if (this.infiniteQueueInFlight) return this.infiniteQueueInFlight;
-    logPlaybackDebug('QUEUE', `automix start (items=${this.items.length}, idx=${this.currentIndex})`);
 
     const currentTrack = this.getCurrentTrack();
     if (!currentTrack || isLocalTrack(currentTrack)) return;

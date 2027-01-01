@@ -570,7 +570,7 @@ export default function StorageSettingsScreen() {
 
           {/* Local Music Scan */}
           <View style={styles.section}>
-            <SectionHeader title="Local Music" subtitle="Scans device storage & filters voice notes" />
+            <SectionHeader title="Local Music" subtitle="Finds music saved on your phone" />
             <YumaSegmentGroup>
               <YumaPreferenceRow
                 title={scanning ? 'Scanning device...' : 'Scan Local Audio'}
@@ -634,7 +634,7 @@ export default function StorageSettingsScreen() {
           <View style={styles.section}>
             <SectionHeader
               title="Backup & Restore"
-              subtitle="Portable .shorty-backup.json snapshot"
+              subtitle="Save a copy of your songs and settings"
             />
             <YumaSegmentGroup>
               <YumaSwitchRow
@@ -653,16 +653,16 @@ export default function StorageSettingsScreen() {
                 onCheckedChange={(checked) => toggleBackupCategory('settings', checked)}
               />
               <YumaSwitchRow
-                title="Account & Tokens"
-                description="Cookies, Keys"
+                title="Sign-In Details"
+                description="Saved login info"
                 icon={<KeyRound size={20} color={palette.tertiary} />}
                 iconBackgroundColor={hexToRgba(palette.tertiary, 0.14)}
                 checked={backupSelection.account}
                 onCheckedChange={(checked) => toggleBackupCategory('account', checked)}
               />
               <YumaPreferenceRow
-                title={exportingBackup ? 'Exporting Backup...' : 'Export Backup'}
-                description="Create and share a .shorty-backup.json file"
+                title={exportingBackup ? 'Exporting Backup...' : 'Save Backup'}
+                description="Save a backup file to keep or share"
                 icon={<Archive size={20} color={palette.primary} />}
                 trailing={
                   exportingBackup ? (
@@ -705,13 +705,13 @@ export default function StorageSettingsScreen() {
           <View style={styles.section}>
             <SectionHeader
               title="Playlist Import"
-              subtitle="YouTube, JioSaavn, CSV or M3U / M3U8"
+              subtitle="Paste a playlist link or choose a file"
             />
             <YumaGlassCard style={styles.importCard}>
               <TextInput
                 value={importInput}
                 onChangeText={setImportInput}
-                placeholder="Paste YouTube playlist URL, JioSaavn URL, CSV, or M3U text..."
+                placeholder="Paste a YouTube or JioSaavn playlist link..."
                 placeholderTextColor={hexToRgba(palette.onSurfaceVariant, 0.55)}
                 multiline
                 autoCapitalize="none"
@@ -757,7 +757,7 @@ export default function StorageSettingsScreen() {
                 >
                   <FileUp size={18} color={palette.secondary} />
                   <Text style={[styles.fileBtnText, { color: palette.secondary }]}>
-                    Pick CSV / M3U File
+                    Choose a File
                   </Text>
                 </YumaPressable>
               </View>

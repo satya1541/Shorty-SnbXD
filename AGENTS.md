@@ -29,11 +29,15 @@ Run lint and typecheck before declaring any task done.
 - Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
 - Docs: https://docs.expo.dev/router/introduction.md
 
-## Versioning (4-part OTA scheme)
+## Versioning & OTA Updates
 
-- Use `<baseApkVersion>.<otaRevision>` (e.g. `0.1.5.1`, `0.1.5.2`, ...) managed in `src/constants/version.ts` (`OTA_REVISION`).
+- For 2-part `.0` base versions (e.g. `3.0`): `3.0` at native build (`OTA_REVISION = 0`), then `3.1`, `3.2`, `3.3`, ... managed in `src/constants/version.ts` (`OTA_REVISION`).
+- For 3-part base versions (e.g. `2.1.0`): `<baseApkVersion>.<otaRevision>` (e.g. `2.1.0.1`, `2.1.0.2`, ...).
 - **Never** bump `app.json` `"version"` for JS/asset OTA updates — `runtimeVersion` uses `policy: "appVersion"`, so changing `app.json` version breaks OTA delivery to installed APKs.
-- On every OTA update: increment `OTA_REVISION` in `src/constants/version.ts`, include the new `v0.1.5.x` label in the EAS update message, and set `EAS_SKIP_AUTO_FINGERPRINT=1` (safe since `runtimeVersion` uses `policy: "appVersion"`).
+- On every OTA update: increment `OTA_REVISION` in `src/constants/version.ts`, include the new `v3.x` label in the EAS update message, set `EAS_SKIP_AUTO_FINGERPRINT=1` (safe since `runtimeVersion` uses `policy: "appVersion"`), and **ALWAYS pass `--platform android`** (this app is Android-only; omitting it wastes time bundling iOS and fails on Web's `wa-sqlite.wasm`).
+  ```powershell
+  $env:EAS_SKIP_AUTO_FINGERPRINT="1"; npx eas-cli@latest update --channel preview --platform android --message "v3.x: <summary>"
+  ```
 - On every new native APK build (when `app.json` version is bumped): reset `OTA_REVISION = 0`.
 
 ## Building with EAS
